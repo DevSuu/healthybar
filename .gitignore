@@ -1,0 +1,14 @@
+# Xcode / Build artifacts
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+Payload/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# OS files
+.DS_Store
+Thumbs.db

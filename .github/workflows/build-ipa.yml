@@ -1,0 +1,85 @@
+name: Build Unsigned iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build HealthyBar.ipa (Unsigned)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Ensure XcodeGen Installed
+        run: |
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned Release App for iPhone (arm64)
+        run: |
+          xcodebuild clean build \
+            -project HealthyBar.xcodeproj \
+            -scheme HealthyBar \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS="arm64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package Payload into HealthyBar.ipa
+        run: |
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/HealthyBar.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: HealthyBar.app not found at $APP_PATH"
+            exit 1
+          fi
+
+          rm -rf Payload HealthyBar.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          chmod +x Payload/HealthyBar.app/HealthyBar
+          zip -qry HealthyBar.ipa Payload
+
+          echo "=== IPA Archive Info ==="
+          ls -lh HealthyBar.ipa
+          unzip -l HealthyBar.ipa | head -n 20
+
+      - name: Upload HealthyBar.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HealthyBar-Unsigned-IPA
+          path: HealthyBar.ipa
+          if-no-files-found: error
+
+      - name: Publish Direct Download IPA to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-ipa
+          name: "HealthyBar iOS IPA (Bản mới nhất)"
+          body: |
+            File **HealthyBar.ipa** (Unsigned) đã biên dịch sẵn cho iPhone.
+            - Tải trực tiếp file `HealthyBar.ipa` bên dưới về iPhone.
+            - Mở bằng công cụ ký chứng chỉ trên máy của bạn (**ESign / Feather / Scarlet / GBox / TrollStore**) để ký và cài đặt.
+          files: HealthyBar.ipa
+          prerelease: false
