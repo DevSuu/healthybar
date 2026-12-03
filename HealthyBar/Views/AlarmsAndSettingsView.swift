@@ -13,14 +13,15 @@ struct AlarmsAndSettingsView: View {
     @State private var showMeasureSheet: Bool = false
     @State private var showScannerSheet: Bool = false
     @State private var showProfileHistorySheet: Bool = false
+    @State private var showServerLoginSheet: Bool = false
 
     var body: some View {
         NavigationStack {
             List {
-                // MARK: - 1. PC Server Connection
+                // MARK: - 1. PC Server & Cloudflare Tunnel Account
                 Section(
-                    header: Text("Kết nối Máy chủ Quản trị (PC Server)"),
-                    footer: Text("Mọi lịch ăn, lịch tập theo ngày và số cân được lưu tại Server máy tính của bạn. Đảm bảo iPhone chung mạng Wi-Fi (hoặc dùng Tailscale khi đi ra ngoài).")
+                    header: Text("Tài khoản & Máy chủ Cloudflare Tunnel"),
+                    footer: Text("Nhập tên miền Cloudflare Tunnel trỏ về Docker Server của bạn và đăng nhập tài khoản để đồng bộ lịch 24/7 qua cả 4G lẫn Wi-Fi.")
                 ) {
                     HStack(spacing: 8) {
                         Circle()
@@ -31,18 +32,32 @@ struct AlarmsAndSettingsView: View {
                             .foregroundColor(hub.isServerOnline ? .mint : .orange)
                     }
 
-                    TextField("http://192.168.110.251:3456", text: $hub.serverBaseURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                        .font(.system(.subheadline, design: .monospaced))
+                    HStack {
+                        Text("Server")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text(hub.serverBaseURL)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
 
                     Button {
-                        hub.syncWithServer()
+                        showServerLoginSheet = true
                     } label: {
-                        Label("Kiểm tra kết nối & Đồng bộ ngay", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                        Label(hub.isAuthenticated ? "Đổi tên miền / Đăng nhập lại (\(hub.serverUsername))" : "Đăng nhập tài khoản Server...", systemImage: "person.badge.key.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.mint)
+                    }
+
+                    if hub.isAuthenticated {
+                        Button {
+                            hub.syncWithServer()
+                        } label: {
+                            Label("Đồng bộ dữ liệu ngay", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                                .foregroundColor(.cyan)
+                        }
                     }
                 }
 
@@ -207,6 +222,10 @@ struct AlarmsAndSettingsView: View {
                     .environmentObject(ble)
                     .environmentObject(hub)
                     .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showServerLoginSheet) {
+                ServerAccountLoginSheet()
+                    .environmentObject(hub)
             }
         }
     }

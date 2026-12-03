@@ -24,9 +24,12 @@
       <a href="/iphone.html" target="_blank" class="nav-btn preview-link">📱 Test Màn Hình iPhone</a>
     </nav>
 
-    <div class="server-pill" id="serverEndpointPill" title="Bấm để sao chép địa chỉ nhập vào iPhone">
-      <span class="dot"></span>
-      <span id="serverIpLabel">Đang tải địa chỉ IP...</span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <div class="server-pill" id="serverEndpointPill" title="Bấm để sao chép địa chỉ Server">
+        <span class="dot"></span>
+        <span id="serverIpLabel">Đang kết nối...</span>
+      </div>
+      <button class="chip-btn" id="openAccountModalBtn" title="Đổi mật khẩu / Đăng xuất">🔐 Tài khoản</button>
     </div>
   </header>
 
@@ -432,7 +435,54 @@
     </div>
   </div>
 
+  <!-- Login Gate Overlay -->
+  <div id="loginOverlay" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content" style="max-width:420px">
+      <div class="brand" style="margin-bottom:8px">
+        <div class="brand-logo">HB</div>
+        <div>
+          <h3>Đăng nhập HealthyBar</h3>
+          <p class="subtext">Đồng bộ dữ liệu giữa Web & iPhone qua Cloudflare Tunnel</p>
+        </div>
+      </div>
+      <form id="loginForm" class="stack-form">
+        <label>Tài khoản
+          <input type="text" id="loginUsername" value="admin" autocomplete="username" required />
+        </label>
+        <label>Mật khẩu
+          <input type="password" id="loginPassword" placeholder="Nhập mật khẩu..." autocomplete="current-password" required />
+        </label>
+        <div id="loginErrorMsg" style="color:#f87171;font-size:12px" class="hidden"></div>
+        <button type="submit" class="btn primary">Đăng nhập quản trị</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account / Change Password Modal -->
+  <div id="accountModal" class="modal hidden">
+    <div class="modal-backdrop" id="closeAccountBackdrop"></div>
+    <div class="modal-content" style="max-width:440px">
+      <div class="section-head">
+        <h3>🔐 Đổi Tài Khoản / Mật Khẩu</h3>
+        <button class="icon-btn" id="closeAccountModalBtn">✕</button>
+      </div>
+      <form id="changePassForm" class="stack-form">
+        <label>Tên tài khoản mới
+          <input type="text" id="newAccUsername" required />
+        </label>
+        <label>Mật khẩu mới (ít nhất 4 ký tự)
+          <input type="password" id="newAccPassword" required minlength="4" placeholder="Nhập mật khẩu mới..." />
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Cập nhật mật khẩu</button>
+          <button type="button" class="btn danger-sm" id="logoutBtn" style="padding:9px 14px;font-size:13px">Đăng xuất</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toastBanner" class="toast hidden"></div>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

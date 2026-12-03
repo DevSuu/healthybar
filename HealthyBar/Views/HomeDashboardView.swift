@@ -18,6 +18,7 @@ struct HomeDashboardView: View {
     @State private var chartModeBMI: Bool = false
     @State private var showScaleMeasureSheet: Bool = false
     @State private var showManualWeightSheet: Bool = false
+    @State private var showServerLoginSheet: Bool = false
 
     private var currentWeight: Double? {
         if ble.liveWeightKg > 0 && ble.isWeightLocked { return ble.liveWeightKg }
@@ -107,6 +108,10 @@ struct HomeDashboardView: View {
                 ManualWeightEntrySheet()
                     .environmentObject(ble)
             }
+            .sheet(isPresented: $showServerLoginSheet) {
+                ServerAccountLoginSheet()
+                    .environmentObject(hub)
+            }
         }
     }
 
@@ -159,23 +164,27 @@ struct HomeDashboardView: View {
             }
 
             Button {
-                hub.syncWithServer()
+                if hub.isAuthenticated {
+                    hub.syncWithServer()
+                } else {
+                    showServerLoginSheet = true
+                }
             } label: {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(hub.isServerOnline ? Color.mint : Color.orange)
                         .frame(width: 7, height: 7)
                     Text(hub.syncStatusText)
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.75))
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(.white.opacity(0.82))
                     Spacer()
-                    Image(systemName: "arrow.triangle.2.circlepath")
+                    Image(systemName: hub.isAuthenticated ? "arrow.triangle.2.circlepath" : "person.badge.key.fill")
                         .font(.caption2)
                         .foregroundColor(.mint)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color.white.opacity(0.05), in: Capsule())
+                .padding(.vertical, 7)
+                .background(Color.white.opacity(0.06), in: Capsule())
             }
         }
     }

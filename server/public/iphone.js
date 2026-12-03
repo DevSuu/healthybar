@@ -37,7 +37,18 @@ function shortWeekdayVN(d) {
 }
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const token = localStorage.getItem('hb_auth_token') || '';
+  const r = await fetch(url, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers || {})
+    }
+  });
+  if (r.status === 401) {
+    throw new Error('Unauthorized');
+  }
   return r.json();
 }
 

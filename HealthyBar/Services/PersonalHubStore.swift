@@ -2,21 +2,33 @@ import Foundation
 import UIKit
 
 final class PersonalHubStore: ObservableObject {
-    // MARK: - Server Connection State
+    // MARK: - Server Connection & Auth State
     @Published var serverBaseURL: String = UserDefaults.standard.string(forKey: "healthybar.server_url") ?? "http://192.168.110.251:3456" {
         didSet {
-            let trimmed = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            var cleaned = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-            if trimmed != serverBaseURL {
-                serverBaseURL = trimmed
+            if !cleaned.isEmpty && !cleaned.lowercased().hasPrefix("http://") && !cleaned.lowercased().hasPrefix("https://") {
+                cleaned = "https://" + cleaned
+            }
+            if cleaned != serverBaseURL {
+                serverBaseURL = cleaned
                 return
             }
-            UserDefaults.standard.set(trimmed, forKey: "healthybar.server_url")
+            UserDefaults.standard.set(cleaned, forKey: "healthybar.server_url")
         }
     }
+    @Published var serverUsername: String = UserDefaults.standard.string(forKey: "healthybar.server_user") ?? "admin" {
+        didSet { UserDefaults.standard.set(serverUsername, forKey: "healthybar.server_user") }
+    }
+    @Published var authToken: String = UserDefaults.standard.string(forKey: "healthybar.auth_token") ?? "" {
+        didSet { UserDefaults.standard.set(authToken, forKey: "healthybar.auth_token") }
+    }
+    @Published var authErrorMessage: String? = nil
     @Published var isServerOnline: Bool = false
     @Published var isSyncing: Bool = false
-    @Published var syncStatusText: String = "Đang kết nối Server..."
+    @Published var syncStatusText: String = "Bấm để đăng nhập & đồng bộ Server"
+
+    var isAuthenticated: Bool { !authToken.isEmpty }
 
     // MARK: - Server-Backed Data (Mirrored Locally for Instant Startup)
     @Published var settings: ServerGlobalSettings {
@@ -333,8 +345,75 @@ final class PersonalHubStore: ObservableObject {
         }
     }
 
-    // MARK: - Master Server Pull & Merge
+    // MARK: - Login & Master Server Pull
+    func loginToServer(password: String, completion: ((Bool) -> Void)? = nil) {
+        authErrorMessage = nil
+        guard let url = makeURL("/api/auth/login") else {
+            authErrorMessage = "Địa chỉ tên miền Server không hợp lệ"
+            completion?(false)
+            return
+        }
+        isSyncing = true
+        let payload: [String: String] = [
+            "username": serverUsername.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password
+        ]
+        guard let body = try? JSONEncoder().encode(payload) else {
+            isSyncing = false
+            completion?(false)
+            return
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 8.0
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+
+        struct LoginResp: Decodable {
+            var ok: Bool?
+            var username: String?
+            var token: String?
+            var error: String?
+        }
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, err in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isSyncing = false
+                if let err = err {
+                    self.authErrorMessage = "Không kết nối được Server: \(err.localizedDescription)"
+                    completion?(false)
+                    return
+                }
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let parsed = data.flatMap { try? JSONDecoder().decode(LoginResp.self, from: $0) }
+                guard code == 200, let token = parsed?.token, !token.isEmpty else {
+                    self.authErrorMessage = parsed?.error ?? "Sai tài khoản hoặc mật khẩu"
+                    completion?(false)
+                    return
+                }
+                if let u = parsed?.username { self.serverUsername = u }
+                self.authToken = token
+                self.authErrorMessage = nil
+                self.syncWithServer()
+                completion?(true)
+            }
+        }.resume()
+    }
+
+    func logoutServer() {
+        authToken = ""
+        isServerOnline = false
+        syncStatusText = "Đã đăng xuất khỏi Server"
+    }
+
     func syncWithServer(silent: Bool = false) {
+        guard !authToken.isEmpty else {
+            isServerOnline = false
+            syncStatusText = "Bấm để đăng nhập Server đồng bộ dữ liệu"
+            return
+        }
         guard let url = makeURL("/api/state") else {
             isServerOnline = false
             syncStatusText = "URL Server chưa hợp lệ"
@@ -346,15 +425,24 @@ final class PersonalHubStore: ObservableObject {
         }
 
         var req = URLRequest(url: url)
-        req.timeoutInterval = 5.0
+        req.timeoutInterval = 6.0
+        req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.isSyncing = false
 
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if statusCode == 401 {
+                    self.isServerOnline = false
+                    self.authToken = ""
+                    self.syncStatusText = "Phiên đăng nhập hết hạn — bấm để đăng nhập lại"
+                    return
+                }
+
                 guard error == nil,
-                      let http = response as? HTTPURLResponse,
-                      http.statusCode == 200,
+                      statusCode == 200,
                       let data = data,
                       let decoded = try? JSONDecoder().decode(ServerFullStateResponse.self, from: data) else {
                     self.isServerOnline = false
@@ -365,7 +453,7 @@ final class PersonalHubStore: ObservableObject {
                 self.isServerOnline = true
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm:ss"
-                self.syncStatusText = "Đã đồng bộ Server lúc \(fmt.string(from: Date()))"
+                self.syncStatusText = "Đã đồng bộ (\(self.serverUsername)) lúc \(fmt.string(from: Date()))"
 
                 self.settings = decoded.settings
                 if !decoded.foods.isEmpty {
@@ -379,7 +467,6 @@ final class PersonalHubStore: ObservableObject {
                     ble.userProfile.heightCm = decoded.settings.heightCm
                     ble.userProfile.targetWeightKg = decoded.settings.targetWeightKg
 
-                    // Push any local BLE readings not yet on server
                     let serverIds = Set(decoded.readings.map { $0.id.lowercased() })
                     let unsynced = ble.savedReadings.filter { !serverIds.contains($0.id.uuidString.lowercased()) }
                     for r in unsynced {
@@ -399,7 +486,8 @@ final class PersonalHubStore: ObservableObject {
     }
 
     private func sendQuickPatch(dateKey: String, body: [String: Any]) {
-        guard let url = makeURL("/api/days/\(dateKey)/quick"),
+        guard !authToken.isEmpty,
+              let url = makeURL("/api/days/\(dateKey)/quick"),
               let data = try? JSONSerialization.data(withJSONObject: body) else { return }
         sendJsonRequest(url: url, method: "PATCH", body: data) { [weak self] ok, _ in
             DispatchQueue.main.async {
@@ -411,8 +499,11 @@ final class PersonalHubStore: ObservableObject {
     private func sendJsonRequest(url: URL, method: String, body: Data, completion: @escaping (Bool, Data?) -> Void) {
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 6.0
+        req.timeoutInterval = 7.0
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !authToken.isEmpty {
+            req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
         req.httpBody = body
 
         URLSession.shared.dataTask(with: req) { data, response, err in

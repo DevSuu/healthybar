@@ -72,38 +72,54 @@ function ensureLocalDayPlan(dateStr) {
 }
 
 async function apiFetch(url, options = {}) {
+  const token = localStorage.getItem('hb_auth_token') || '';
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {})
+    }
   });
+  if (res.status === 401) {
+    document.getElementById('loginOverlay')?.classList.remove('hidden');
+    throw new Error('Unauthorized');
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
 async function loadAllState() {
-  const data = await apiFetch('/api/state');
-  state.settings = data.settings || {};
-  state.foods = data.foods || [];
-  state.days = data.days || {};
-  state.readings = data.readings || [];
-  state.lanInterfaces = data.lanInterfaces || [];
-  state.port = data.port || 3456;
+  try {
+    const data = await apiFetch('/api/state');
+    document.getElementById('loginOverlay')?.classList.add('hidden');
+    state.username = data.username || 'admin';
+    state.settings = data.settings || {};
+    state.foods = data.foods || [];
+    state.days = data.days || {};
+    state.readings = data.readings || [];
+    state.lanInterfaces = data.lanInterfaces || [];
+    state.port = data.port || 3456;
 
-  renderServerIpPill();
-  renderCalendar();
-  renderDayEditor();
-  renderFoodsTable();
-  renderSettingsAndReadings();
+    renderServerIpPill();
+    renderCalendar();
+    renderDayEditor();
+    renderFoodsTable();
+    renderSettingsAndReadings();
+  } catch (err) {
+    if (err.message !== 'Unauthorized') {
+      console.error(err);
+    }
+  }
 }
 
 function renderServerIpPill() {
-  const preferred = state.lanInterfaces.find((x) => x.address.startsWith('192.168.') || x.address.startsWith('10.')) || state.lanInterfaces[0];
-  const urlStr = preferred ? `http://${preferred.address}:${state.port}` : `http://localhost:${state.port}`;
+  const currentOrigin = window.location.origin;
   const label = document.getElementById('serverIpLabel');
-  label.textContent = `Server iPhone: ${urlStr}`;
+  label.textContent = `${state.username || 'admin'} @ ${currentOrigin}`;
   document.getElementById('serverEndpointPill').onclick = () => {
-    navigator.clipboard?.writeText(urlStr);
-    showToast(`Đã copy địa chỉ Server: ${urlStr}`);
+    navigator.clipboard?.writeText(currentOrigin);
+    showToast(`Đã copy địa chỉ Server: ${currentOrigin}`);
   };
 }
 
@@ -918,4 +934,70 @@ if (resetGrocBtn) {
 }
 
 renderGroceryChecklist();
+
+// Auth Login & Account Change Handlers
+document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('loginUsername').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginErrorMsg');
+  errEl.classList.add('hidden');
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.token) {
+      errEl.textContent = data.error || 'Đăng nhập thất bại';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    localStorage.setItem('hb_auth_token', data.token);
+    document.getElementById('loginOverlay').classList.add('hidden');
+    showToast(`Xin chào ${data.username}!`);
+    loadAllState();
+  } catch {
+    errEl.textContent = 'Không thể kết nối tới Server';
+    errEl.classList.remove('hidden');
+  }
+});
+
+document.getElementById('openAccountModalBtn')?.addEventListener('click', () => {
+  document.getElementById('newAccUsername').value = state.username || 'admin';
+  document.getElementById('newAccPassword').value = '';
+  document.getElementById('accountModal').classList.remove('hidden');
+});
+document.getElementById('closeAccountModalBtn')?.addEventListener('click', () => {
+  document.getElementById('accountModal').classList.add('hidden');
+});
+document.getElementById('closeAccountBackdrop')?.addEventListener('click', () => {
+  document.getElementById('accountModal').classList.add('hidden');
+});
+
+document.getElementById('changePassForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const newUsername = document.getElementById('newAccUsername').value.trim();
+  const newPassword = document.getElementById('newAccPassword').value;
+  const res = await apiFetch('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ newUsername, newPassword })
+  });
+  if (res.token) {
+    localStorage.setItem('hb_auth_token', res.token);
+    state.username = res.username;
+    renderServerIpPill();
+    document.getElementById('accountModal').classList.add('hidden');
+    showToast('Đã cập nhật mật khẩu thành công!');
+  }
+});
+
+document.getElementById('logoutBtn')?.addEventListener('click', () => {
+  localStorage.removeItem('hb_auth_token');
+  document.getElementById('accountModal').classList.add('hidden');
+  document.getElementById('loginOverlay').classList.remove('hidden');
+});
+
 loadAllState();

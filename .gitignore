@@ -13,7 +13,8 @@ Payload/
 .DS_Store
 Thumbs.db
 
-# Local Server SQLite Database
+# Local Server SQLite Database & Secrets
+.env
 server/data/
 *.sqlite
 *.sqlite-wal

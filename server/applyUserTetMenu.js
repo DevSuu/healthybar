@@ -2,7 +2,8 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
-const dbPath = path.join(__dirname, 'data', 'healthybar.sqlite');
+const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
+const dbPath = path.join(dataDir, 'healthybar.sqlite');
 const db = new DatabaseSync(dbPath);
 const nowIso = new Date().toISOString();
 

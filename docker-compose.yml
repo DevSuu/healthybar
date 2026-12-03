@@ -1,0 +1,32 @@
+services:
+  healthybar-server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    image: healthybar-server:latest
+    container_name: healthybar-server
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-3456}:3456"
+    env_file:
+      - .env
+    environment:
+      - TZ=Asia/Ho_Chi_Minh
+      - PORT=3456
+      - DATA_DIR=/app/data
+    volumes:
+      - ./server/data:/app/data
+
+  # Tùy chọn: Nếu tạo Tunnel riêng mới cho HealthyBar bằng Token, chạy:
+  # docker compose --profile tunnel up -d
+  # (Hoặc nếu dùng chung cloudflared sẵn có trên máy, chỉ cần trỏ Public Hostname vào http://host.docker.internal:3456)
+  healthybar-cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: healthybar-cloudflared
+    restart: unless-stopped
+    profiles:
+      - tunnel
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      healthybar-server:
+        condition: service_healthy
