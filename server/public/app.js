@@ -173,6 +173,7 @@ function renderCalendar() {
       tagsHtml += `<div class="cal-tag weight">⚖️ ${Number(weightByDate[key]).toFixed(1)}kg</div>`;
     }
 
+    div.title = `${formatHumanDate(key)}${mealKcal ? ` • ${mealKcal} kcal` : ''}${plan?.workout?.focusTitle ? ` • ${plan.workout.focusTitle}` : ''}`;
     div.innerHTML = `
       <div class="cal-day-num">
         <span>${cellDate.getDate()}</span>
@@ -341,6 +342,10 @@ function renderDayDietSection(plan) {
 
     const card = document.createElement('div');
     card.className = 'slot-card' + (meta.carry ? ' carry' : '');
+    const isCookDouble = (slot.note || '').includes('NẤU ĐÔI');
+    const noteHtml = slot.note
+      ? `<div class="slot-note ${isCookDouble ? 'cook-double' : ''}">${escapeHtml(slot.note)}</div>`
+      : '';
     card.innerHTML = `
       <div class="slot-header">
         <div>
@@ -349,6 +354,7 @@ function renderDayDietSection(plan) {
         </div>
         <input type="time" class="slot-time-input" value="${timeVal}" title="Giờ ăn & nhắc thông báo" />
       </div>
+      ${noteHtml}
       <div class="slot-items"></div>
       <button class="btn ghost add-slot-food-btn">+ Thêm món vào bữa này</button>
     `;
@@ -824,4 +830,92 @@ setInterval(async () => {
   } catch {}
 }, 12000);
 
+// MARK: - Weekly Grocery Checklist
+const GROCERY_GROUPS = [
+  {
+    title: '🥩 Thịt & Trứng (~400.000 – 465.000đ)',
+    items: [
+      { id: 'g1', text: 'Ức gà phi lê: 1,4 kg (~110–125k)', sub: 'Nhờ chia sẵn 3 túi: 400g xay/băm (làm chả), 600g thái miếng (xào sả ớt 3 bữa), 360g thái lát (áp chảo 2 bữa)' },
+      { id: 'g2', text: 'Thịt đùi gà lọc xương bỏ da: 600g (~55–70k)', sub: 'Hoặc mua 900g–1kg đùi góc tư tự lọc (nướng nồi chiên 3 bữa)' },
+      { id: 'g3', text: 'Thịt heo thăn / nạc vai ít mỡ: 400g (~55–65k)', sub: 'Chia 360g thái lát áp chảo (2 bữa) + 40g băm nấu canh bí đỏ' },
+      { id: 'g4', text: 'Thịt bò thăn: 350g (~95–110k)', sub: 'Dùng cho 2 bữa xào đậu cô ve (Tối T6 & Trưa T7)' },
+      { id: 'g5', text: 'Trứng gà: 30 quả / 3 chục (~85–95k)', sub: 'Dùng 27 quả trong tuần, dư 3 quả dự phòng' }
+    ]
+  },
+  {
+    title: '🥛 Đậu phụ & Sữa (~120.000 – 138.000đ)',
+    items: [
+      { id: 'g6', text: 'Đậu phụ trắng: 6 bìa vừa (~24–30k)', sub: 'Hoặc 3 hộp đậu vỉ 300g siêu thị cất ngăn mát được cả tuần' },
+      { id: 'g7', text: 'Sữa chua không đường: 3 lốc / 12 hộp (~75–80k)', sub: 'Dùng 10 hộp, dư 2 hộp dự phòng' },
+      { id: 'g8', text: 'Sữa đậu nành không đường 200ml: 1 lốc 4–6 hộp (~20–28k)', sub: 'Dùng 4 hộp cho bữa sáng & phụ chiều' }
+    ]
+  },
+  {
+    title: '🌾 Tinh bột (~117.000 – 140.000đ)',
+    items: [
+      { id: 'g9', text: 'Gạo lứt (đỏ hoặc tím than): 1 kg (~32–38k)', sub: 'Dùng nối sang cả tuần sau' },
+      { id: 'g10', text: 'Gạo trắng sẵn ở nhà: ~500g (~10–12k)', sub: 'Nấu luân phiên hoặc trộn 50/50 cùng gạo lứt' },
+      { id: 'g11', text: 'Bánh mì gạo lứt gối cắt lát: 1 túi (~35–45k)', sub: 'Dùng 4 lát/tuần (Sáng T4 & CN), phần dư bọc kín cất ngăn đông' },
+      { id: 'g12', text: 'Khoai lang: 1 kg / 3–4 củ vừa (~20–25k)', sub: 'Đủ cho 5 bữa sáng và tối' },
+      { id: 'g13', text: 'Yến mạch cán dẹt: 1 túi 500g (~50k/túi)', sub: 'Dùng 180g/tuần cho 3 bữa sáng ngâm qua đêm' }
+    ]
+  },
+  {
+    title: '🥦 Rau củ, Trái cây & Gia vị (~135.000 – 175.000đ)',
+    items: [
+      { id: 'g14', text: 'Đậu cô ve: 1,4 – 1,5 kg (~35–42k)', sub: 'Luộc & xào thịt bò' },
+      { id: 'g15', text: 'Dưa chuột: 7 – 8 quả / ~1,2 kg (~18–24k)', sub: 'Ăn tươi mang đi làm cực gọn' },
+      { id: 'g16', text: 'Bí đỏ (hoặc bí đao): 1 miếng ~400g (~8–12k) + Cà chua bi 300g (~8–12k)', sub: 'Nấu canh & ăn kèm bữa trưa' },
+      { id: 'g17', text: '50g nấm hương khô + 1 mớ ngải cứu + 1 nải chuối 8–10 quả (~38–50k)', sub: 'Làm chả ức gà, trứng ngải cứu & bữa phụ' },
+      { id: 'g18', text: 'Gia vị: Sả, ớt, tỏi, hành, gừng, mắm, tiêu, tương ớt, dầu ô liu xịt (~30–35k)', sub: 'Lưu ý: Cắt hoàn toàn đường!' }
+    ]
+  }
+];
+
+function renderGroceryChecklist() {
+  const wrap = document.getElementById('groceryChecklistContainer');
+  if (!wrap) return;
+  const checked = JSON.parse(localStorage.getItem('hb_grocery_checked') || '{}');
+  wrap.innerHTML = '';
+
+  for (const grp of GROCERY_GROUPS) {
+    const box = document.createElement('div');
+    box.className = 'grocery-group';
+    box.innerHTML = `<h4>${grp.title}</h4>`;
+
+    for (const item of grp.items) {
+      const done = Boolean(checked[item.id]);
+      const row = document.createElement('div');
+      row.className = 'task-item' + (done ? ' done' : '');
+      row.style.marginBottom = '6px';
+      row.innerHTML = `
+        <label class="toggle-inline" style="flex:1;align-items:flex-start">
+          <input type="checkbox" ${done ? 'checked' : ''} style="margin-top:3px" />
+          <span class="title">
+            <strong>${escapeHtml(item.text)}</strong><br/>
+            <small style="color:#94a3b8">${escapeHtml(item.sub)}</small>
+          </span>
+        </label>
+      `;
+      row.querySelector('input').onchange = (e) => {
+        checked[item.id] = e.target.checked;
+        localStorage.setItem('hb_grocery_checked', JSON.stringify(checked));
+        renderGroceryChecklist();
+      };
+      box.appendChild(row);
+    }
+    wrap.appendChild(box);
+  }
+}
+
+const resetGrocBtn = document.getElementById('resetGroceryBtn');
+if (resetGrocBtn) {
+  resetGrocBtn.onclick = () => {
+    localStorage.removeItem('hb_grocery_checked');
+    renderGroceryChecklist();
+    showToast('Đã làm mới danh sách đi chợ tuần mới!');
+  };
+}
+
+renderGroceryChecklist();
 loadAllState();

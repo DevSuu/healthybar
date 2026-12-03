@@ -24,8 +24,9 @@ struct PlanSetupView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Chế độ thiết lập", selection: $sectionTab) {
-                    Text("Thực đơn ngày").tag(0)
-                    Text("Lịch tập ngày").tag(1)
+                    Text("Thực đơn").tag(0)
+                    Text("Lịch tập").tag(1)
+                    Text("Đi chợ").tag(3)
                     Text("Mục tiêu").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -40,6 +41,8 @@ struct PlanSetupView: View {
                         } else if sectionTab == 1 {
                             dateSelectorCard
                             workoutPlannerSection
+                        } else if sectionTab == 3 {
+                            GroceryAndPortionGuideSection()
                         } else {
                             macroTargetsSection
                         }
@@ -168,6 +171,15 @@ struct PlanSetupView: View {
                         Text("\(slot.totalKcal) kcal")
                             .font(.caption.weight(.bold))
                             .foregroundColor(.mint)
+                    }
+
+                    if let note = slot.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(note.contains("NẤU ĐÔI") ? .yellow : .cyan)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     }
 
                     if slot.items.isEmpty {

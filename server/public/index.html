@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HealthyBar Web Admin — Quản Trị Lịch Cá Nhân</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -18,8 +18,10 @@
 
     <nav class="main-nav">
       <button class="nav-btn active" data-tab="calendar">📅 Lịch Ăn & Tập Theo Ngày</button>
+      <button class="nav-btn" data-tab="grocery">🛒 Đi Chợ Tuần & Quy Đổi</button>
       <button class="nav-btn" data-tab="foods">🍗 Kho Thực Phẩm</button>
       <button class="nav-btn" data-tab="metrics">⚖️ Biểu Đồ Cân & Mục Tiêu</button>
+      <a href="/iphone.html" target="_blank" class="nav-btn preview-link">📱 Test Màn Hình iPhone</a>
     </nav>
 
     <div class="server-pill" id="serverEndpointPill" title="Bấm để sao chép địa chỉ nhập vào iPhone">
@@ -141,6 +143,86 @@
             <div id="prepIngredientsBanner" class="prep-banner"></div>
 
             <div id="mealSlotsContainer" class="meal-slots"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB GROCERY & PORTION GUIDE -->
+    <section id="tab-grocery" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h3>🛒 Danh Sách Đi Chợ 1 Tuần (~750.000 – 910.000đ)</h3>
+              <p class="subtext">Tick đánh dấu các món đã mua cho tuần mới (Chỉ cần cân thịt lúc mua)</p>
+            </div>
+            <button class="btn ghost" id="resetGroceryBtn">Làm mới tuần mới</button>
+          </div>
+          <div id="groceryChecklistContainer" class="stack-form"></div>
+        </div>
+
+        <div class="card">
+          <h3>🥣 Bảng Quy Đổi Ước Lượng Bằng Bát, Thìa & Mắt Thường</h3>
+          <p class="subtext" style="margin-bottom:12px">Áp dụng hàng ngày trong bếp — không cần cân tiểu ly từng bữa:</p>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Nhóm thực phẩm</th>
+                  <th>Định lượng</th>
+                  <th>Cách đong bằng bát, thìa & mẹo bảo quản</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Cơm gạo lứt chín</strong></td>
+                  <td>160–180g (~195 kcal)</td>
+                  <td><strong>3/4 bát ăn cơm đầy</strong> (xới tơi, lộ ~1,5–2 cm thành bát). <em>Mẹo: Cắm 1 cốc gạo khô (~150g) nở đủ 2 suất Tối nay + Trưa mai.</em></td>
+                </tr>
+                <tr>
+                  <td><strong>Cơm trắng chín</strong></td>
+                  <td>150–160g (~200 kcal)</td>
+                  <td><strong>3/4 bát hơi vơi</strong> (thấp hơn cơm lứt ~1 thìa canh). Có thể trộn 50% gạo lứt + 50% gạo trắng cho dẻo dễ ăn.</td>
+                </tr>
+                <tr>
+                  <td><strong>Bánh mì gạo lứt</strong></td>
+                  <td>2 lát vừa (~205 kcal)</td>
+                  <td>Lấy 2 lát từ túi bánh mì gối cắt lát (cất ngăn đông, sáng bỏ nồi chiên 2–3 phút nóng giòn).</td>
+                </tr>
+                <tr>
+                  <td><strong>Khoai lang chín</strong></td>
+                  <td>160–180g (~175 kcal)</td>
+                  <td><strong>2/3 củ cỡ vừa</strong> (củ bằng nắm tay người lớn) hoặc 1 củ nhỏ.</td>
+                </tr>
+                <tr>
+                  <td><strong>Yến mạch cán dẹt</strong></td>
+                  <td>55–60g (~215 kcal)</td>
+                  <td><strong>5 – 6 thìa canh inox đầy</strong> hoặc 1/2 bát ăn cơm (ngâm sữa chua từ tối hôm trước).</td>
+                </tr>
+                <tr>
+                  <td><strong>Đậu phụ trắng</strong></td>
+                  <td>110–130g (~95 kcal)</td>
+                  <td><strong>1 bìa đậu vừa</strong> ngoài chợ, hoặc 1/2 hộp đậu vỉ 300g siêu thị.</td>
+                </tr>
+                <tr>
+                  <td><strong>Rau nấu chín</strong></td>
+                  <td>150–200g (~35 kcal)</td>
+                  <td><strong>1 bát con đầy</strong> đậu cô ve, bí đỏ, bí đao (ít calo nên đói có thể ăn thêm thoải mái).</td>
+                </tr>
+                <tr>
+                  <td><strong>Rau ăn tươi</strong></td>
+                  <td>100–150g (~20 kcal)</td>
+                  <td><strong>1 quả dưa chuột vừa</strong> hoặc <strong>6 – 8 quả cà chua bi</strong>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="prep-banner mt-16">
+            <strong>📌 Nguyên tắc Gia vị & Giai đoạn 2 (từ 04/01/2027 sát Tết):</strong><br/>
+            • Gia vị: Dùng mắm, muối, tiêu, sả, ớt, tỏi, tương ớt, dầu ô liu xịt bình thường; <strong>cắt hoàn toàn đường</strong>; uống 2,5 – 3 lít nước lọc / nước lá vối mỗi ngày.<br/>
+            • Giai đoạn 2 (04/01 – 05/02/2027): Lịch đã <strong>tự động bỏ quả chuối ở bữa phụ 16h00</strong> (giữ nguyên thịt, cơm, rau) để hạ về ~1,830 kcal/ngày mà không tụt dưới ngưỡng chuyển hóa cơ bản.
           </div>
         </div>
       </div>
@@ -351,6 +433,6 @@
   </div>
 
   <div id="toastBanner" class="toast hidden"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

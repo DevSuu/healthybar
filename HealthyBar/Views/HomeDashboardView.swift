@@ -418,6 +418,7 @@ struct HomeDashboardView: View {
         let totalPrepProtein = carrySlots.reduce(0.0) { $0 + $1.totalProtein }
         let aggregated = hub.tomorrowPrepAggregatedIngredients()
         let prepDone = hub.tomorrowPlan.prepDone
+        let tonightDinnerNote = hub.todayPlan.meals.first(where: { $0.slotType == .dinner })?.note ?? ""
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -437,6 +438,24 @@ struct HomeDashboardView: View {
                 Spacer()
             }
 
+            if tonightDinnerNote.contains("NẤU ĐÔI") {
+                Text(tonightDinnerNote)
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.yellow)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.yellow.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            if totalPrepKcal == 0 && hub.daysByDate["2026-12-07"] != nil {
+                Text("📅 Lộ trình siết đón Tết bắt đầu từ Thứ 2 (07/12). Cuối tuần này bạn mở mục 'Lịch Ngày → Đi chợ' để sắm đủ đồ tuần đầu nhé!")
+                    .font(.caption)
+                    .foregroundColor(.cyan)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            }
+
             ForEach(carrySlots) { slot in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -450,6 +469,12 @@ struct HomeDashboardView: View {
                         Text("\(slot.totalKcal) kcal")
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.white.opacity(0.65))
+                    }
+
+                    if let note = slot.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundColor(.cyan)
                     }
 
                     if slot.items.isEmpty {
@@ -693,6 +718,12 @@ struct HomeDashboardView: View {
                         Text("\(slot.totalKcal) kcal")
                             .font(.caption2.monospacedDigit())
                             .foregroundColor(.white.opacity(0.65))
+                    }
+
+                    if let note = slot.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(note.contains("NẤU ĐÔI") ? .yellow : .cyan)
                     }
 
                     if slot.items.isEmpty {

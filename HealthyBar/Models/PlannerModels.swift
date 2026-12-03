@@ -183,6 +183,7 @@ struct DayMealSlot: Identifiable, Codable, Equatable {
     var hour: Int
     var minute: Int
     var notifyEnabled: Bool = true
+    var note: String? = nil
     var items: [PlannedMealEntry] = []
 
     var totalKcal: Int {

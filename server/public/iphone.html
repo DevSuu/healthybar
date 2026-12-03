@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthyBar — Giả Lập iPhone Trực Tiếp Trên Máy Tính</title>
+  <link rel="stylesheet" href="/iphone.css?v=2" />
+</head>
+<body>
+  <div class="sim-layout">
+    <!-- Left / Top Simulator Controls (Hidden when embedded in iframe split-view) -->
+    <aside class="sim-sidebar" id="simSidebar">
+      <div class="sim-brand">
+        <div class="logo">HB</div>
+        <div>
+          <h2>iPhone Simulator</h2>
+          <p>Test trực tiếp trên máy tính trước khi xuất <code>.ipa</code></p>
+        </div>
+      </div>
+
+      <div class="sim-box">
+        <h4>⚡ Công cụ Test nhanh phần cứng</h4>
+        <p class="hint">Vì máy tính không nối trực tiếp cân OKOK như iPhone, bạn bấm các nút dưới đây để mô phỏng dữ liệu phần cứng gửi vào App:</p>
+        <button class="sim-btn primary" id="simScaleStepBtn">⚖️ Giả lập bước lên cân OKOK (Nhảy số & Chốt kg + Ω)</button>
+        <button class="sim-btn" id="simRingAlarmBtn">⏰ Test màn hình Báo thức đổ chuông</button>
+        <button class="sim-btn" id="simLeaveWorkNotifBtn">🔔 Xem thử thông báo 17:50 (Sắp tan làm)</button>
+      </div>
+
+      <div class="sim-box">
+        <h4>🔄 Đồng bộ thời gian thực</h4>
+        <p class="hint">Màn hình iPhone bên cạnh đang đọc/ghi trực tiếp vào cùng cơ sở dữ liệu SQLite với trang Quản trị Web.</p>
+        <a href="/" class="sim-btn outline" target="_blank">🖥️ Mở Trang Web Quản Trị Lịch (Tab mới)</a>
+      </div>
+    </aside>
+
+    <!-- Realistic iPhone 16 Pro Frame -->
+    <div class="iphone-stage">
+      <div class="iphone-bezel">
+        <div class="dynamic-island"></div>
+        <div class="status-bar">
+          <span id="iosClock">09:41</span>
+          <span class="status-icons">5G • 100% 🔋</span>
+        </div>
+
+        <!-- Simulated iOS Push Banner -->
+        <div id="iosPushBanner" class="ios-banner hidden">
+          <div class="banner-icon">HB</div>
+          <div class="banner-text">
+            <strong id="bannerTitle">HealthyBar</strong>
+            <p id="bannerBody">Nội dung thông báo</p>
+          </div>
+        </div>
+
+        <!-- App Viewport -->
+        <div class="ios-viewport" id="iosViewport">
+          <!-- TAB 1: TRANG CHÍNH -->
+          <div class="ios-tab active" id="ios-tab-home">
+            <div class="ios-header-row">
+              <div>
+                <div class="ios-date-sub" id="homeDateSub">Thứ Năm, 03/12/2026</div>
+                <h1 class="ios-large-title">Tổng Quan Của Tôi</h1>
+              </div>
+              <div class="ios-header-actions">
+                <button class="circle-btn" id="openManualWeightBtn" title="Nhập cân tay">＋</button>
+                <button class="pill-cta" id="openBleModalBtn">⚖️ Cân BLE</button>
+              </div>
+            </div>
+
+            <div class="sync-strip" id="iosSyncStrip">
+              <span class="sync-dot online"></span>
+              <span id="iosSyncLabel">Đã đồng bộ Server máy tính</span>
+              <span style="margin-left:auto">↻</span>
+            </div>
+
+            <!-- 1. Monthly Weight & BMI Chart Card -->
+            <div class="ios-card hero-border">
+              <div class="row-between align-start">
+                <div>
+                  <div class="micro-label">CÂN NẶNG & BMI HIỆN TẠI</div>
+                  <div class="weight-headline">
+                    <span class="big-num" id="homeCurrentWeight">--.--</span>
+                    <span class="unit">kg</span>
+                    <span class="bmi-pill" id="homeBmiBadge">BMI --</span>
+                  </div>
+                  <div class="sub-metrics">
+                    <span class="cyan" id="homeTargetLabel">Mục tiêu: 65.0 kg</span>
+                    <span class="mint" id="homeDeltaLabel"></span>
+                  </div>
+                </div>
+                <div class="seg-mini">
+                  <button class="seg-btn active" data-mode="kg">Kg</button>
+                  <button class="seg-btn" data-mode="bmi">BMI</button>
+                </div>
+              </div>
+
+              <div class="month-switcher">
+                <button class="mini-circle" id="iosPrevMonth">‹</button>
+                <span id="iosChartMonthLabel">Biểu đồ ngày • Tháng 12 / 2026</span>
+                <button class="mini-circle" id="iosNextMonth">›</button>
+              </div>
+
+              <div id="iosMonthlyChartArea" class="ios-chart-area"></div>
+              <div id="iosDailyChips" class="chips-scroll"></div>
+            </div>
+
+            <!-- 2. Tomorrow Carry-to-Work Meal Prep Card -->
+            <div class="ios-card prep-card" id="homePrepCard">
+              <div class="eyebrow-yellow" id="homePrepHeading">💼 CHUẨN BỊ ĐI LÀM NGÀY MAI</div>
+              <div class="sub-caption" id="homePrepSub">Khung 7:30 sáng – 18:00 chiều</div>
+              <div id="homePrepSlots"></div>
+              <div id="homePrepAggregated" class="agg-box hidden"></div>
+              <button class="prep-tick-btn" id="homePrepTickBtn">
+                <span id="homePrepCheckIcon">☐</span>
+                <span id="homePrepCheckText">Tick khi đã chuẩn bị xong đồ ăn Sáng & Trưa mai</span>
+              </button>
+            </div>
+
+            <!-- 3. Office Water Tracker -->
+            <div class="ios-card">
+              <div class="row-between">
+                <strong class="cyan">💧 Nước uống hôm nay</strong>
+                <strong id="homeWaterText">0 / 2500 ml</strong>
+              </div>
+              <div class="ios-progress"><div id="homeWaterBar" class="ios-progress-fill"></div></div>
+              <div class="water-btns">
+                <button class="w-btn" data-water="-250">-250 ml</button>
+                <button class="w-btn main" data-water="250">+250 ml (1 cốc)</button>
+                <button class="w-btn mint" data-water="500">+500 ml</button>
+              </div>
+            </div>
+
+            <!-- 4. Today's Workout Checklist -->
+            <div class="ios-card">
+              <div class="row-between">
+                <strong id="homeWorkoutHeading">🏋️ Lịch tập hôm nay</strong>
+                <span class="tiny-pill" id="homeWorkoutProgress">0/0</span>
+              </div>
+              <div id="homeWorkoutBody" class="mt-8"></div>
+            </div>
+
+            <!-- 5. Today's Diet Checklist -->
+            <div class="ios-card">
+              <div class="row-between">
+                <strong id="homeDietHeading">🍴 Thực đơn hôm nay</strong>
+                <strong class="mint" id="homeDietKcal">0 / 1900 kcal</strong>
+              </div>
+              <div class="macro-mini-grid" id="homeMacroMiniGrid"></div>
+              <div id="homeDietSlots" class="mt-8"></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: LỊCH NGÀY -->
+          <div class="ios-tab" id="ios-tab-plan">
+            <h2 class="ios-nav-title">Lịch Theo Ngày</h2>
+            <div class="ios-card">
+              <div class="row-between">
+                <span style="font-size:12px;font-weight:700">Chọn ngày cụ thể:</span>
+                <input type="date" id="iosPlanDatePicker" class="ios-input-date" />
+              </div>
+              <div id="iosDateStrip" class="date-strip mt-8"></div>
+            </div>
+
+            <div class="ios-card">
+              <div class="row-between">
+                <strong id="iosPlanDayTitle">Thực đơn ngày</strong>
+                <strong class="mint" id="iosPlanDayKcal">0 kcal</strong>
+              </div>
+              <p class="sub-caption" style="margin-top:4px">Bạn có thể sửa nhanh tại đây hoặc sửa trên bảng Lịch rộng của Website Quản trị — cả hai đồng bộ tức thì!</p>
+              <div id="iosPlanMealsList" class="mt-8"></div>
+            </div>
+
+            <div class="ios-card">
+              <div class="row-between">
+                <strong>Lịch tập ngày này</strong>
+                <label style="font-size:12px;display:flex;align-items:center;gap:5px">
+                  <input type="checkbox" id="iosPlanRestToggle" /> Nghỉ
+                </label>
+              </div>
+              <div id="iosPlanWorkoutList" class="mt-8"></div>
+            </div>
+
+            <div class="ios-card">
+              <strong>🥣 Mẹo ước lượng nhanh bằng bát & thìa</strong>
+              <div class="sub-caption mt-8" style="line-height:1.55;color:#cbd5e1">
+                • <strong>Cơm gạo lứt:</strong> 3/4 bát đầy (~170g). Cắm 1 cốc gạo khô (~150g) đủ 2 bữa Tối + Trưa mai.<br/>
+                • <strong>Cơm trắng:</strong> 3/4 bát hơi vơi (~155g).<br/>
+                • <strong>Khoai lang:</strong> 2/3 củ vừa bằng nắm tay (~170g).<br/>
+                • <strong>Yến mạch:</strong> 5–6 thìa canh inox đầy (60g).<br/>
+                • <strong>Đậu phụ:</strong> 1 bìa vừa ngoài chợ (~120g).<br/>
+                • <strong>Rau chín:</strong> 1 bát con đầy • <strong>Rau tươi:</strong> 1 dưa chuột / 6–8 cà chua bi.
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: BÁO THỨC & CÀI ĐẶT -->
+          <div class="ios-tab" id="ios-tab-alarms">
+            <h2 class="ios-nav-title">Báo Thức & Cài Đặt</h2>
+
+            <div class="ios-card">
+              <div class="micro-label">KẾT NỐI MÁY CHỦ PC SERVER</div>
+              <div style="font-size:12px;color:#2deba8;margin:4px 0" id="iosServerUrlDisplay">http://localhost:3456 (Đang kết nối)</div>
+            </div>
+
+            <div class="ios-card">
+              <div class="row-between">
+                <strong>⏰ Báo thức hẹn giờ</strong>
+                <button class="tiny-cta" id="iosAddAlarmBtn">+ Thêm</button>
+              </div>
+              <div id="iosAlarmsList" class="mt-8"></div>
+
+              <div class="sound-upload-box mt-8">
+                <label class="upload-label">
+                  🎵 Tải file .mp3 / bản ghi âm thử chuông
+                  <input type="file" id="iosSoundFileInput" accept="audio/*" hidden />
+                </label>
+                <div id="iosCustomSoundName" class="sub-caption">Đang dùng: Chuông báo thức mặc định (Bấm nghe thử bên dưới)</div>
+                <button class="w-btn main mt-8" id="iosPreviewSoundBtn">▶ Nghe thử chuông báo thức</button>
+              </div>
+            </div>
+
+            <div class="ios-card">
+              <strong>🔔 Thông báo thông minh (7:30 – 18:00)</strong>
+              <div class="setting-row mt-8">
+                <span>Nhắc sắp tan làm kiểm tra đồ mai</span>
+                <strong class="mint" id="iosSetLeaveTime">17:50</strong>
+              </div>
+              <div class="setting-row">
+                <span>Nhắc tối sơ chế hộp cơm mai</span>
+                <strong class="mint" id="iosSetPrepTime">20:30</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live BLE Scale Sheet Overlay -->
+        <div id="iosBleSheet" class="ios-modal hidden">
+          <div class="ios-modal-card">
+            <div class="row-between">
+              <strong>Đo Cân Bluetooth BLE</strong>
+              <button class="tiny-pill" id="closeBleSheetBtn">Đóng</button>
+            </div>
+            <div class="gauge-ring">
+              <div class="gauge-state" id="bleGaugeState">SẴN SÀNG ĐO</div>
+              <div class="gauge-weight"><span id="bleGaugeKg">0.00</span> <small>kg</small></div>
+              <div class="gauge-ohm" id="bleGaugeOhm">Bước chân trần lên cân</div>
+            </div>
+            <button class="pill-cta full-w" id="sheetSimulateScaleBtn">⚡ Mô phỏng bước lên cân OKOK ngay</button>
+            <div id="bleBiaGrid" class="bia-grid mt-8"></div>
+          </div>
+        </div>
+
+        <!-- Manual Weight Sheet Overlay -->
+        <div id="iosManualWeightSheet" class="ios-modal hidden">
+          <div class="ios-modal-card">
+            <div class="row-between">
+              <strong>Nhập Cân Nặng Thủ Công</strong>
+              <button class="tiny-pill" id="closeManualSheetBtn">Hủy</button>
+            </div>
+            <div class="mt-8" style="display:flex;flex-direction:column;gap:10px">
+              <input type="date" id="iosManualDate" class="ios-input" />
+              <input type="number" id="iosManualKg" step="0.05" value="66.20" class="ios-input" placeholder="Nhập số kg" />
+              <button class="pill-cta full-w" id="saveManualWeightBtn">Lưu lên Server</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full-Screen Ringing Alarm Overlay -->
+        <div id="iosRingingOverlay" class="ringing-overlay hidden">
+          <div style="font-size:54px">⏰</div>
+          <div class="ring-time" id="ringTimeLabel">06:15</div>
+          <div class="ring-title" id="ringTitleLabel">Thức dậy cân sáng & Chuẩn bị đi làm</div>
+          <button class="ring-snooze" id="ringSnoozeBtn">Báo lại sau 5 phút</button>
+          <button class="ring-stop" id="ringStopBtn">Tắt Báo Thức</button>
+        </div>
+
+        <!-- Bottom iOS Tab Bar -->
+        <nav class="ios-tabbar">
+          <button class="tab-item active" data-target="home">
+            <span class="ico">📈</span>
+            <span>Trang Chính</span>
+          </button>
+          <button class="tab-item" data-target="plan">
+            <span class="ico">📅</span>
+            <span>Lịch Ngày</span>
+          </button>
+          <button class="tab-item" data-target="alarms">
+            <span class="ico">⏰</span>
+            <span>Báo Thức & Cài Đặt</span>
+          </button>
+        </nav>
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/iphone.js?v=4"></script>
+</body>
+</html>
