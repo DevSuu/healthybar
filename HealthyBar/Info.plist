@@ -26,11 +26,17 @@
 	<string>HealthyBar cần quyền Bluetooth để quét và nhận dữ liệu cân nặng, trở kháng trực tiếp từ chiếc cân thông minh của bạn.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>HealthyBar sử dụng Bluetooth năng lượng thấp (BLE) để đọc chỉ số từ cân sức khỏe.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HealthyBar cần quyền Micro để bạn có thể tự ghi âm giọng nói làm nhạc chuông báo thức.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

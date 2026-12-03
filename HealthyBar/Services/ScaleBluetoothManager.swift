@@ -154,6 +154,32 @@ final class ScaleBluetoothManager: NSObject, ObservableObject {
         saveHistory()
     }
 
+    func addManualReading(weightKg: Double, date: Date = Date()) {
+        let rounded = (weightKg * 100.0).rounded() / 100.0
+        guard rounded >= 10.0 && rounded <= 280.0 else { return }
+        let comp = OkOkBodyCompositionCalculator.compute(
+            weightKg: rounded,
+            impedanceOhm: nil,
+            profile: userProfile
+        )
+        let entry = ScaleReading(
+            timestamp: date,
+            weightKg: rounded,
+            impedanceOhm: nil,
+            isLocked: true,
+            protocolVariant: .manualEntry,
+            deviceName: "Nhập tay",
+            hardwareId: "MANUAL",
+            rawHex: "",
+            composition: comp
+        )
+        savedReadings.append(entry)
+        savedReadings.sort { $0.timestamp > $1.timestamp }
+        latestReading = savedReadings.first
+        saveHistory()
+        triggerSuccessHaptic()
+    }
+
     func clearLogs() {
         packetLogs.removeAll()
     }

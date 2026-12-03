@@ -33,6 +33,7 @@ enum ScaleProtocolVariant: String, Codable, CaseIterable {
     case chipseaBleGatt = "Chipsea-BLE (GATT 0xFFF0)"
     case standardWeightGatt = "BLE Weight Scale (0x181D)"
     case customOffset = "Tùy chỉnh Byte"
+    case manualEntry = "Nhập thủ công"
     case simulated = "Mô phỏng (Demo)"
 }
 
