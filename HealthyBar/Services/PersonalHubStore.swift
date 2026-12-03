@@ -3,7 +3,7 @@ import UIKit
 
 final class PersonalHubStore: ObservableObject {
     // MARK: - Server Connection & Auth State
-    @Published var serverBaseURL: String = UserDefaults.standard.string(forKey: "healthybar.server_url") ?? "http://192.168.110.251:3456" {
+    @Published var serverBaseURL: String = UserDefaults.standard.string(forKey: "healthybar.server_url") ?? "https://healthybar.i4t.pro.vn" {
         didSet {
             var cleaned = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
@@ -67,6 +67,10 @@ final class PersonalHubStore: ObservableObject {
     private var pollTimer: Timer?
 
     init() {
+        if UserDefaults.standard.string(forKey: "healthybar.server_url") == "http://192.168.110.251:3456" {
+            UserDefaults.standard.set("https://healthybar.i4t.pro.vn", forKey: "healthybar.server_url")
+            self.serverBaseURL = "https://healthybar.i4t.pro.vn"
+        }
         if let data = try? Data(contentsOf: cacheURL),
            let cached = try? JSONDecoder().decode(LocalMirrorCache.self, from: data) {
             self.settings = cached.settings
