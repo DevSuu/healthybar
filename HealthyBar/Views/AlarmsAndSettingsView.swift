@@ -17,7 +17,36 @@ struct AlarmsAndSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // MARK: - 1. Standard Phone-Style Alarms with Custom MP3 / Voice
+                // MARK: - 1. PC Server Connection
+                Section(
+                    header: Text("Kết nối Máy chủ Quản trị (PC Server)"),
+                    footer: Text("Mọi lịch ăn, lịch tập theo ngày và số cân được lưu tại Server máy tính của bạn. Đảm bảo iPhone chung mạng Wi-Fi (hoặc dùng Tailscale khi đi ra ngoài).")
+                ) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(hub.isServerOnline ? Color.mint : Color.orange)
+                            .frame(width: 9, height: 9)
+                        Text(hub.syncStatusText)
+                            .font(.caption)
+                            .foregroundColor(hub.isServerOnline ? .mint : .orange)
+                    }
+
+                    TextField("http://192.168.110.251:3456", text: $hub.serverBaseURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .font(.system(.subheadline, design: .monospaced))
+
+                    Button {
+                        hub.syncWithServer()
+                    } label: {
+                        Label("Kiểm tra kết nối & Đồng bộ ngay", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.mint)
+                    }
+                }
+
+                // MARK: - 2. Phone-Style Alarms + Custom MP3 / Voice
                 Section(
                     header: HStack {
                         Text("Báo thức hẹn giờ")
@@ -29,7 +58,7 @@ struct AlarmsAndSettingsView: View {
                                 .font(.caption.weight(.bold))
                         }
                     },
-                    footer: Text("Nhạc chuông .mp3 hoặc bản ghi âm tải lên sẽ tự động chuyển chuẩn âm thanh hệ thống để reo cả khi khóa màn hình (nhớ để máy ở chế độ Chuông).")
+                    footer: Text("Nhạc chuông .mp3 hoặc bản ghi âm tải lên sẽ tự động chuyển chuẩn âm thanh hệ thống để reo cả khi khóa màn hình.")
                 ) {
                     if hub.alarms.isEmpty {
                         Text("Chưa có báo thức nào. Bấm 'Thêm báo thức' để tạo mới.")
@@ -61,11 +90,8 @@ struct AlarmsAndSettingsView: View {
                     }
                 }
 
-                // MARK: - 2. Workday Smart Notifications (7:30 - 18:00)
-                Section(
-                    header: Text("Thông báo thông minh theo giờ đi làm"),
-                    footer: Text("Thông báo 17:50 giúp bạn nhớ kiểm tra/mua đồ cho bữa Sáng & Trưa mai ngay lúc tan làm. Thông báo tối sẽ tự tắt nếu bạn đã tick chuẩn bị xong.")
-                ) {
+                // MARK: - 3. Workday Smart Notifications (Synced With Server)
+                Section(header: Text("Thông báo thông minh giờ đi làm (7:30 – 18:00)")) {
                     if !notif.permissionGranted {
                         Button {
                             notif.requestPermissionIfNeeded()
@@ -76,33 +102,44 @@ struct AlarmsAndSettingsView: View {
                     }
 
                     HStack {
-                        Toggle("Nhắc tan làm kiểm tra đồ mai", isOn: $hub.reminderSettings.leaveWorkRemindEnabled)
+                        Toggle("Nhắc tan làm kiểm tra đồ mai", isOn: Binding(
+                            get: { hub.settings.leaveWorkRemindEnabled },
+                            set: { v in hub.settings.leaveWorkRemindEnabled = v; hub.pushSettingsToServer() }
+                        ))
                         DatePicker("", selection: Binding(
-                            get: { timeDate(h: hub.reminderSettings.leaveWorkHour, m: hub.reminderSettings.leaveWorkMinute) },
+                            get: { timeDate(h: hub.settings.leaveWorkHour, m: hub.settings.leaveWorkMinute) },
                             set: { d in
-                                hub.reminderSettings.leaveWorkHour = Calendar.current.component(.hour, from: d)
-                                hub.reminderSettings.leaveWorkMinute = Calendar.current.component(.minute, from: d)
+                                hub.settings.leaveWorkHour = Calendar.current.component(.hour, from: d)
+                                hub.settings.leaveWorkMinute = Calendar.current.component(.minute, from: d)
+                                hub.pushSettingsToServer()
                             }
                         ), displayedComponents: .hourAndMinute)
                         .labelsHidden()
                     }
 
                     HStack {
-                        Toggle("Nhắc tối sơ chế hộp cơm mai", isOn: $hub.reminderSettings.eveningPrepRemindEnabled)
+                        Toggle("Nhắc tối sơ chế hộp cơm mai", isOn: Binding(
+                            get: { hub.settings.eveningPrepRemindEnabled },
+                            set: { v in hub.settings.eveningPrepRemindEnabled = v; hub.pushSettingsToServer() }
+                        ))
                         DatePicker("", selection: Binding(
-                            get: { timeDate(h: hub.reminderSettings.eveningPrepHour, m: hub.reminderSettings.eveningPrepMinute) },
+                            get: { timeDate(h: hub.settings.eveningPrepHour, m: hub.settings.eveningPrepMinute) },
                             set: { d in
-                                hub.reminderSettings.eveningPrepHour = Calendar.current.component(.hour, from: d)
-                                hub.reminderSettings.eveningPrepMinute = Calendar.current.component(.minute, from: d)
+                                hub.settings.eveningPrepHour = Calendar.current.component(.hour, from: d)
+                                hub.settings.eveningPrepMinute = Calendar.current.component(.minute, from: d)
+                                hub.pushSettingsToServer()
                             }
                         ), displayedComponents: .hourAndMinute)
                         .labelsHidden()
                     }
 
-                    Toggle("Nhắc uống nước giờ văn phòng (9:30, 11:00, 14:30, 16:30)", isOn: $hub.reminderSettings.officeWaterRemindEnabled)
+                    Toggle("Nhắc uống nước giờ văn phòng", isOn: Binding(
+                        get: { hub.settings.officeWaterRemindEnabled },
+                        set: { v in hub.settings.officeWaterRemindEnabled = v; hub.pushSettingsToServer() }
+                    ))
                 }
 
-                // MARK: - 3. Scale Bluetooth & Body Profile Tools
+                // MARK: - 4. Scale Bluetooth & Body Profile Tools
                 Section(header: Text("Cân thông minh Bluetooth & Hồ sơ cơ thể")) {
                     Button {
                         showMeasureSheet = true
@@ -131,7 +168,7 @@ struct AlarmsAndSettingsView: View {
                             Label("Chiều cao, Tuổi & Lịch sử số cân", systemImage: "person.text.rectangle")
                                 .foregroundColor(.primary)
                             Spacer()
-                            Text("\(Int(ble.userProfile.heightCm))cm • \(ble.userProfile.age)t")
+                            Text("\(Int(hub.settings.heightCm))cm • \(hub.settings.age)t")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -140,21 +177,6 @@ struct AlarmsAndSettingsView: View {
             }
             .navigationTitle("Báo Thức & Cài Đặt")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showMeasureSheet) {
-                MeasureView()
-                    .environmentObject(ble)
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showScannerSheet) {
-                BleScannerView()
-                    .environmentObject(ble)
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showProfileHistorySheet) {
-                HistoryProfileView()
-                    .environmentObject(ble)
-                    .presentationDragIndicator(.visible)
-            }
             .sheet(isPresented: $showAddAlarmSheet) {
                 AlarmEditorSheet(existingAlarm: nil)
                     .environmentObject(hub)
@@ -169,6 +191,22 @@ struct AlarmsAndSettingsView: View {
                 CustomSoundManagerSheet()
                     .environmentObject(hub)
                     .environmentObject(audio)
+            }
+            .sheet(isPresented: $showMeasureSheet) {
+                MeasureView()
+                    .environmentObject(ble)
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showScannerSheet) {
+                BleScannerView()
+                    .environmentObject(ble)
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showProfileHistorySheet) {
+                HistoryProfileView()
+                    .environmentObject(ble)
+                    .environmentObject(hub)
+                    .presentationDragIndicator(.visible)
             }
         }
     }
@@ -215,7 +253,6 @@ struct AlarmsAndSettingsView: View {
     }
 }
 
-// MARK: - Alarm Create / Edit Sheet
 struct AlarmEditorSheet: View {
     @EnvironmentObject var hub: PersonalHubStore
     @EnvironmentObject var audio: AlarmAudioManager
@@ -303,9 +340,7 @@ struct AlarmEditorSheet: View {
                     selectedSoundId = ex.soundId
                 }
             }
-            .onDisappear {
-                audio.stopPlayback()
-            }
+            .onDisappear { audio.stopPlayback() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Hủy") { dismiss() }
@@ -346,7 +381,6 @@ struct AlarmEditorSheet: View {
     }
 }
 
-// MARK: - Upload .mp3 / .m4a / Voice Recorder Manager Sheet
 struct CustomSoundManagerSheet: View {
     @EnvironmentObject var hub: PersonalHubStore
     @EnvironmentObject var audio: AlarmAudioManager
@@ -400,9 +434,7 @@ struct CustomSoundManagerSheet: View {
 
                 if let err = errorMessage {
                     Section {
-                        Text(err)
-                            .font(.caption)
-                            .foregroundColor(.red)
+                        Text(err).font(.caption).foregroundColor(.red)
                     }
                 }
 
@@ -461,9 +493,7 @@ struct CustomSoundManagerSheet: View {
                     errorMessage = "Không mở được tệp: \(err.localizedDescription)"
                 }
             }
-            .onDisappear {
-                audio.stopPlayback()
-            }
+            .onDisappear { audio.stopPlayback() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Xong") { dismiss() }

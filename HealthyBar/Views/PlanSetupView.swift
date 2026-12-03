@@ -5,20 +5,27 @@ struct PlanSetupView: View {
     @EnvironmentObject var ble: ScaleBluetoothManager
 
     @State private var sectionTab: Int = 0
-    @State private var selectedWeekday: Weekday = Weekday.from(date: Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+    @State private var selectedDate: Date = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
 
     // Sheets
     @State private var activeSlotForFoodPicker: MealSlotType? = nil
-    @State private var editingSlotTime: DayMealSlot? = nil
     @State private var showAddWorkoutTaskSheet: Bool = false
-    @State private var copiedWeekToast: Bool = false
+    @State private var showCopyRangeSheet: Bool = false
+
+    private var selectedDateKey: String {
+        PersonalHubStore.dateKey(selectedDate)
+    }
+
+    private var currentPlan: DailyPlanRecord {
+        hub.dayPlan(forKey: selectedDateKey)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Chế độ thiết lập", selection: $sectionTab) {
-                    Text("Thực đơn").tag(0)
-                    Text("Lịch tập").tag(1)
+                    Text("Thực đơn ngày").tag(0)
+                    Text("Lịch tập ngày").tag(1)
                     Text("Mục tiêu").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -28,8 +35,10 @@ struct PlanSetupView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         if sectionTab == 0 {
+                            dateSelectorCard
                             dietPlannerSection
                         } else if sectionTab == 1 {
+                            dateSelectorCard
                             workoutPlannerSection
                         } else {
                             macroTargetsSection
@@ -37,140 +46,132 @@ struct PlanSetupView: View {
                     }
                     .padding(16)
                 }
+                .refreshable {
+                    hub.syncWithServer()
+                }
             }
             .background(Color(red: 0.03, green: 0.06, blue: 0.09).ignoresSafeArea())
-            .navigationTitle("Thiết Lập Kế Hoạch")
+            .navigationTitle("Lịch Theo Ngày")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $activeSlotForFoodPicker) { slotType in
-                FoodLibraryPickerSheet(weekday: selectedWeekday, slotType: slotType)
-                    .environmentObject(hub)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showCopyRangeSheet = true
+                    } label: {
+                        Label("Sao chép dải ngày", systemImage: "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
             }
-            .sheet(item: $editingSlotTime) { slot in
-                MealSlotTimeSheet(weekday: selectedWeekday, slot: slot)
+            .sheet(item: $activeSlotForFoodPicker) { slotType in
+                FoodLibraryPickerSheet(targetDate: selectedDate, slotType: slotType)
                     .environmentObject(hub)
             }
             .sheet(isPresented: $showAddWorkoutTaskSheet) {
-                AddWorkoutTaskSheet(weekday: selectedWeekday)
+                AddWorkoutTaskSheet(targetDate: selectedDate)
                     .environmentObject(hub)
             }
-            .overlay(alignment: .bottom) {
-                if copiedWeekToast {
-                    Text("Đã sao chép thực đơn sang Thứ 2 – Thứ 7!")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 16)
-                }
+            .sheet(isPresented: $showCopyRangeSheet) {
+                CopyDayRangeSheet(sourceDate: selectedDate)
+                    .environmentObject(hub)
             }
         }
     }
 
-    // MARK: - Weekday Strip
-    private var weekdayPickerBar: some View {
-        let tmr = Weekday.from(date: hub.tomorrowDate)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Weekday.orderedWeek) { day in
-                    let isSelected = (day == selectedWeekday)
-                    Button {
-                        selectedWeekday = day
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(day.shortLabel)
-                                .font(.subheadline.weight(.bold))
-                            if day == tmr {
-                                Text("Ngày mai")
-                                    .font(.system(size: 9, weight: .bold))
+    // MARK: - Exact Date Calendar Strip + Picker
+    private var dateSelectorCard: some View {
+        let stripDates: [Date] = (-1...10).compactMap { offset in
+            Calendar.current.date(byAdding: .day, value: offset, to: Date())
+        }
+        let todayKey = PersonalHubStore.dateKey(Date())
+        let tmrKey = PersonalHubStore.dateKey(hub.tomorrowDate)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                DatePicker("Chọn ngày cụ thể:", selection: $selectedDate, displayedComponents: .date)
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.white)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(stripDates, id: \.timeIntervalSince1970) { d in
+                        let key = PersonalHubStore.dateKey(d)
+                        let isSelected = (key == selectedDateKey)
+                        let wd = Weekday.from(date: d)
+                        let dayNum = Calendar.current.component(.day, from: d)
+                        let tag: String? = (key == todayKey) ? "Hôm nay" : ((key == tmrKey) ? "Ngày mai" : nil)
+
+                        Button {
+                            selectedDate = d
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(tag ?? wd.shortLabel)
+                                    .font(.system(size: 10, weight: .bold))
+                                Text("\(dayNum)")
+                                    .font(.subheadline.weight(.heavy))
                             }
+                            .frame(minWidth: 54)
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 6)
+                            .background(isSelected ? Color.mint : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundColor(isSelected ? .black : .white)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(isSelected ? Color.mint : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                        .foregroundColor(isSelected ? .black : .white)
                     }
                 }
             }
         }
+        .padding(12)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: - 1. Diet Planner Section
+    // MARK: - 1. Diet Planner For Exact Date
     private var dietPlannerSection: some View {
-        let slots = hub.mealSlots(for: selectedWeekday)
+        let slots = currentPlan.meals
         let dayKcal = slots.reduce(0) { $0 + $1.totalKcal }
         let dayProt = slots.reduce(0.0) { $0 + $1.totalProtein }
         let dayCarb = slots.reduce(0.0) { $0 + $1.totalCarb }
         let dayFat = slots.reduce(0.0) { $0 + $1.totalFat }
 
         return VStack(alignment: .leading, spacing: 14) {
-            weekdayPickerBar
-
-            // Day Total Banner
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Thực đơn \(selectedWeekday.fullLabel)")
+                    Text("Thực đơn ngày \(selectedDateKey)")
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
                     Spacer()
-                    Text("\(dayKcal) / \(hub.targets.dailyKcal) kcal")
+                    Text("\(dayKcal) / \(hub.settings.dailyKcal) kcal")
                         .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundColor(.mint)
                 }
-
                 Text(String(format: "Đạm: %.0fg • Tinh bột: %.0fg • Béo: %.0fg", dayProt, dayCarb, dayFat))
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.72))
-
-                Button {
-                    hub.copyDayDietToWorkweek(from: selectedWeekday)
-                    withAnimation { copiedWeekToast = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                        withAnimation { copiedWeekToast = false }
-                    }
-                } label: {
-                    Label("Áp dụng thực đơn ngày này cho cả tuần đi làm (T2–T7)", systemImage: "doc.on.doc.fill")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.cyan.opacity(0.18), in: Capsule())
-                        .foregroundColor(.cyan)
-                }
             }
             .padding(14)
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
 
-            // Slots
             ForEach(slots) { slot in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: slot.slotType.icon)
                             .foregroundColor(slot.slotType.isCarryToWork ? .yellow : .mint)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(slot.slotType.rawValue)
+                            Text(slot.slotType.displayTitle)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundColor(.white)
-                            Text(slot.slotType.workSubtitle)
+                            Text("\(slot.slotType.workSubtitle) • \(slot.timeString)")
                                 .font(.caption2)
                                 .foregroundColor(.white.opacity(0.55))
                         }
                         Spacer()
-                        Button {
-                            editingSlotTime = slot
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: slot.notifyEnabled ? "bell.fill" : "bell.slash")
-                                Text(slot.timeString)
-                            }
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Color.white.opacity(0.1), in: Capsule())
-                            .foregroundColor(slot.notifyEnabled ? .mint : .white.opacity(0.5))
-                        }
+                        Text("\(slot.totalKcal) kcal")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.mint)
                     }
 
                     if slot.items.isEmpty {
-                        Text("Chưa có món ăn nào trong bữa này.")
+                        Text("Chưa có món ăn nào cho bữa này.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.5))
                     } else {
@@ -186,7 +187,7 @@ struct PlanSetupView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    hub.removeFoodFromSlot(weekday: selectedWeekday, slotType: slot.slotType, entryId: item.id)
+                                    hub.removeFoodFromDate(date: selectedDate, slotType: slot.slotType, entryId: item.id)
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.caption)
@@ -216,31 +217,29 @@ struct PlanSetupView: View {
         }
     }
 
-    // MARK: - 2. Workout Planner Section
+    // MARK: - 2. Workout Planner For Exact Date
     private var workoutPlannerSection: some View {
-        let plan = hub.workoutPlan(for: selectedWeekday)
+        let plan = currentPlan
 
         return VStack(alignment: .leading, spacing: 14) {
-            weekdayPickerBar
-
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Lịch tập \(selectedWeekday.fullLabel)")
+                    Text("Lịch tập ngày \(selectedDateKey)")
                         .font(.headline)
                         .foregroundColor(.white)
                     Spacer()
                     Toggle("Ngày nghỉ", isOn: Binding(
-                        get: { plan.isRestDay },
+                        get: { plan.workout.isRestDay },
                         set: { val in
                             var updated = plan
-                            updated.isRestDay = val
-                            hub.updateWorkoutPlan(updated)
+                            updated.workout.isRestDay = val
+                            hub.saveDayPlan(updated)
                         }
                     ))
                     .labelsHidden()
-                    Text(plan.isRestDay ? "Nghỉ" : "Có tập")
+                    Text(plan.workout.isRestDay ? "Nghỉ" : "Có tập")
                         .font(.caption.weight(.bold))
-                        .foregroundColor(plan.isRestDay ? .orange : .mint)
+                        .foregroundColor(plan.workout.isRestDay ? .orange : .mint)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -248,24 +247,24 @@ struct PlanSetupView: View {
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.65))
                     TextField("Ví dụ: Ngực & Tay sau, Chạy bộ...", text: Binding(
-                        get: { plan.focusTitle },
+                        get: { plan.workout.focusTitle },
                         set: { val in
                             var updated = plan
-                            updated.focusTitle = val
-                            hub.updateWorkoutPlan(updated)
+                            updated.workout.focusTitle = val
+                            hub.saveDayPlan(updated)
                         }
                     ))
                     .textFieldStyle(.roundedBorder)
                 }
 
-                if !plan.isRestDay {
+                if !plan.workout.isRestDay {
                     HStack {
-                        Toggle("Bật thông báo nhắc đi tập", isOn: Binding(
-                            get: { plan.remindEnabled },
+                        Toggle("Bật nhắc tập ngày này", isOn: Binding(
+                            get: { plan.workout.remindEnabled },
                             set: { val in
                                 var updated = plan
-                                updated.remindEnabled = val
-                                hub.updateWorkoutPlan(updated)
+                                updated.workout.remindEnabled = val
+                                hub.saveDayPlan(updated)
                             }
                         ))
                         .font(.caption)
@@ -274,15 +273,15 @@ struct PlanSetupView: View {
                         DatePicker("", selection: Binding(
                             get: {
                                 var c = DateComponents()
-                                c.hour = plan.remindHour
-                                c.minute = plan.remindMinute
+                                c.hour = plan.workout.remindHour
+                                c.minute = plan.workout.remindMinute
                                 return Calendar.current.date(from: c) ?? Date()
                             },
                             set: { newDate in
                                 var updated = plan
-                                updated.remindHour = Calendar.current.component(.hour, from: newDate)
-                                updated.remindMinute = Calendar.current.component(.minute, from: newDate)
-                                hub.updateWorkoutPlan(updated)
+                                updated.workout.remindHour = Calendar.current.component(.hour, from: newDate)
+                                updated.workout.remindMinute = Calendar.current.component(.minute, from: newDate)
+                                hub.saveDayPlan(updated)
                             }
                         ), displayedComponents: .hourAndMinute)
                         .labelsHidden()
@@ -292,16 +291,13 @@ struct PlanSetupView: View {
             .padding(14)
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
 
-            if !plan.isRestDay {
+            if !plan.workout.isRestDay {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Danh sách bài tập / Việc cần hoàn thành (\(plan.tasks.count))")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                    }
+                    Text("Bài tập / Việc cần hoàn thành (\(plan.workout.tasks.count))")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
 
-                    ForEach(plan.tasks) { task in
+                    ForEach(plan.workout.tasks) { task in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(task.title)
@@ -316,8 +312,8 @@ struct PlanSetupView: View {
                             Spacer()
                             Button {
                                 var updated = plan
-                                updated.tasks.removeAll { $0.id == task.id }
-                                hub.updateWorkoutPlan(updated)
+                                updated.workout.tasks.removeAll { $0.id == task.id }
+                                hub.saveDayPlan(updated)
                             } label: {
                                 Image(systemName: "trash")
                                     .foregroundColor(.red.opacity(0.85))
@@ -331,7 +327,7 @@ struct PlanSetupView: View {
                     Button {
                         showAddWorkoutTaskSheet = true
                     } label: {
-                        Label("Thêm bài tập / đầu mục mới", systemImage: "plus.circle.fill")
+                        Label("Thêm bài tập cho ngày \(selectedDateKey)", systemImage: "plus.circle.fill")
                             .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
@@ -345,82 +341,98 @@ struct PlanSetupView: View {
         }
     }
 
-    // MARK: - 3. Flexible Macro & Calorie Targets Section
+    // MARK: - 3. Macro Targets Synced With Server
     private var macroTargetsSection: some View {
-        let latestWeight = ble.savedReadings.first?.weightKg ?? 66.0
-        let bmr = OkOkBodyCompositionCalculator.compute(weightKg: latestWeight, impedanceOhm: nil, profile: ble.userProfile).bmrKcal
-        let estimatedTdee = Int((Double(bmr) * 1.45).rounded())
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Mục tiêu Dinh dưỡng & Cơ thể (Đồng bộ Server)")
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(.white)
 
-        return VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Gợi ý nhanh từ chỉ số cơ thể của bạn")
+            TextField("Tên giai đoạn (vd: Siết mỡ tháng 12)", text: $hub.settings.phaseTitle)
+                .textFieldStyle(.roundedBorder)
+
+            Stepper("Calo mỗi ngày: \(hub.settings.dailyKcal) kcal", value: $hub.settings.dailyKcal, in: 1000...4500, step: 50)
+                .foregroundColor(.white)
+            Stepper("Đạm (Protein): \(hub.settings.proteinGrams) g", value: $hub.settings.proteinGrams, in: 40...300, step: 5)
+                .foregroundColor(.white)
+            Stepper("Tinh bột (Carb): \(hub.settings.carbGrams) g", value: $hub.settings.carbGrams, in: 20...500, step: 10)
+                .foregroundColor(.white)
+            Stepper("Chất béo (Fat): \(hub.settings.fatGrams) g", value: $hub.settings.fatGrams, in: 20...180, step: 5)
+                .foregroundColor(.white)
+            Stepper("Nước uống mục tiêu: \(hub.settings.waterGoalMl) ml", value: $hub.settings.waterGoalMl, in: 1000...5000, step: 250)
+                .foregroundColor(.white)
+
+            Button {
+                hub.pushSettingsToServer()
+            } label: {
+                Label("Lưu Mục Tiêu Lên Server", systemImage: "icloud.and.arrow.up.fill")
                     .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
-                Text("BMR ước tính: \(bmr) kcal • TDEE đi làm & tập nhẹ: ~\(estimatedTdee) kcal/ngày")
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.mint, in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundColor(.black)
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
 
-                HStack(spacing: 8) {
-                    presetButton("Siết mỡ", kcal: max(1300, estimatedTdee - 400), p: Int(latestWeight * 2.1), c: 160, f: 50)
-                    presetButton("Giữ cân", kcal: estimatedTdee, p: Int(latestWeight * 1.8), c: 220, f: 60)
-                    presetButton("Tăng cơ", kcal: estimatedTdee + 280, p: Int(latestWeight * 2.0), c: 270, f: 65)
+struct CopyDayRangeSheet: View {
+    @EnvironmentObject var hub: PersonalHubStore
+    @Environment(\.dismiss) private var dismiss
+
+    let sourceDate: Date
+    @State private var startDate: Date = Date()
+    @State private var endDate: Date = Calendar.current.date(byAdding: .day, value: 6, to: Date()) ?? Date()
+    @State private var copyMeals: Bool = true
+    @State private var copyWorkout: Bool = true
+    @State private var skipSunday: Bool = true
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(header: Text("Sao chép lịch của ngày \(PersonalHubStore.dateKey(sourceDate)) sang:")) {
+                    DatePicker("Từ ngày", selection: $startDate, displayedComponents: .date)
+                    DatePicker("Đến ngày", selection: $endDate, displayedComponents: .date)
+                    Toggle("Sao chép Thực đơn", isOn: $copyMeals)
+                    Toggle("Sao chép Lịch tập", isOn: $copyWorkout)
+                    Toggle("Bỏ qua Chủ Nhật", isOn: $skipSunday)
                 }
             }
-            .padding(14)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Tự chỉnh mục tiêu theo giai đoạn")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
-
-                TextField("Tên giai đoạn (vd: Siết mỡ tháng 12)", text: $hub.targets.phaseTitle)
-                    .textFieldStyle(.roundedBorder)
-
-                Stepper("Calo mỗi ngày: \(hub.targets.dailyKcal) kcal", value: $hub.targets.dailyKcal, in: 1000...4500, step: 50)
-                    .foregroundColor(.white)
-                Stepper("Đạm (Protein): \(hub.targets.proteinGrams) g", value: $hub.targets.proteinGrams, in: 40...300, step: 5)
-                    .foregroundColor(.white)
-                Stepper("Tinh bột (Carb): \(hub.targets.carbGrams) g", value: $hub.targets.carbGrams, in: 20...500, step: 10)
-                    .foregroundColor(.white)
-                Stepper("Chất béo (Fat): \(hub.targets.fatGrams) g", value: $hub.targets.fatGrams, in: 20...180, step: 5)
-                    .foregroundColor(.white)
-                Stepper("Nước uống mục tiêu: \(hub.targets.waterGoalMl) ml", value: $hub.targets.waterGoalMl, in: 1000...5000, step: 250)
-                    .foregroundColor(.white)
+            .navigationTitle("Nhân Bản Dải Ngày")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                startDate = sourceDate
+                endDate = Calendar.current.date(byAdding: .day, value: 5, to: sourceDate) ?? sourceDate
             }
-            .padding(14)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
-    private func presetButton(_ title: String, kcal: Int, p: Int, c: Int, f: Int) -> some View {
-        Button {
-            hub.targets.phaseTitle = title
-            hub.targets.dailyKcal = kcal
-            hub.targets.proteinGrams = p
-            hub.targets.carbGrams = c
-            hub.targets.fatGrams = f
-        } label: {
-            VStack(spacing: 2) {
-                Text(title)
-                    .font(.caption.weight(.bold))
-                Text("\(kcal) kcal")
-                    .font(.caption2)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Áp dụng") {
+                        hub.copyDatePlanToRange(
+                            sourceDate: sourceDate,
+                            startDate: startDate,
+                            endDate: endDate,
+                            copyMeals: copyMeals,
+                            copyWorkout: copyWorkout,
+                            skipSunday: skipSunday
+                        )
+                        dismiss()
+                    }
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(Color.mint.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
-            .foregroundColor(.mint)
         }
     }
 }
 
-// MARK: - Food Library Picker Sheet + Custom Food Creator
 struct FoodLibraryPickerSheet: View {
     @EnvironmentObject var hub: PersonalHubStore
     @Environment(\.dismiss) private var dismiss
 
-    let weekday: Weekday
+    let targetDate: Date
     let slotType: MealSlotType
 
     @State private var searchText: String = ""
@@ -429,7 +441,7 @@ struct FoodLibraryPickerSheet: View {
     @State private var showCreateCustomFood: Bool = false
 
     private var filteredFoods: [FoodItem] {
-        hub.allFoods.filter { item in
+        hub.foods.filter { item in
             let matchesCat = (selectedCategory == nil || item.category == selectedCategory)
             let matchesSearch = searchText.trimmingCharacters(in: .whitespaces).isEmpty
                 || item.name.localizedCaseInsensitiveContains(searchText)
@@ -444,7 +456,7 @@ struct FoodLibraryPickerSheet: View {
                     HStack(spacing: 8) {
                         categoryChip(title: "Tất cả", cat: nil)
                         ForEach(FoodCategory.allCases) { cat in
-                            categoryChip(title: cat.rawValue, cat: cat)
+                            categoryChip(title: cat.displayName, cat: cat)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -456,13 +468,13 @@ struct FoodLibraryPickerSheet: View {
                         Button {
                             showCreateCustomFood = true
                         } label: {
-                            Label("Tự tạo món ăn riêng vào kho của tôi", systemImage: "plus.square.fill")
+                            Label("Tạo món ăn mới (lưu thẳng lên Server)", systemImage: "plus.square.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(.mint)
                         }
                     }
 
-                    Section(header: Text("Chọn món đưa vào \(slotType.rawValue) (\(filteredFoods.count) món)")) {
+                    Section(header: Text("Chọn món đưa vào \(slotType.displayTitle) (\(filteredFoods.count) món)")) {
                         ForEach(filteredFoods) { food in
                             Button {
                                 selectedFoodForPortion = food
@@ -495,7 +507,7 @@ struct FoodLibraryPickerSheet: View {
             }
             .sheet(item: $selectedFoodForPortion) { food in
                 PortionConfirmSheet(food: food) { chosenAmount in
-                    hub.addFoodToSlot(weekday: weekday, slotType: slotType, food: food, amount: chosenAmount)
+                    hub.addFoodToDate(date: targetDate, slotType: slotType, food: food, amount: chosenAmount)
                     dismiss()
                 }
             }
@@ -545,9 +557,7 @@ struct PortionConfirmSheet: View {
                             .font(.headline)
                             .foregroundColor(.mint)
                     }
-
                     Stepper("Điều chỉnh định lượng", value: $amount, in: step...(step * 30), step: step)
-
                     if food.unit == "g" {
                         HStack(spacing: 8) {
                             ForEach([100, 150, 200, 250], id: \.self) { preset in
@@ -603,7 +613,7 @@ struct CreateCustomFoodSheet: View {
                     TextField("Tên món (vd: Ức gà sốt tiêu đen)", text: $name)
                     Picker("Nhóm thực phẩm", selection: $category) {
                         ForEach(FoodCategory.allCases) { cat in
-                            Text(cat.rawValue).tag(cat)
+                            Text(cat.displayName).tag(cat)
                         }
                     }
                     Picker("Đơn vị tính", selection: $unit) {
@@ -652,62 +662,19 @@ struct CreateCustomFoodSheet: View {
     }
 }
 
-struct MealSlotTimeSheet: View {
-    @EnvironmentObject var hub: PersonalHubStore
-    @Environment(\.dismiss) private var dismiss
-
-    let weekday: Weekday
-    let slot: DayMealSlot
-
-    @State private var pickedTime: Date = Date()
-    @State private var notifyEnabled: Bool = true
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(header: Text("Giờ ăn & Thông báo nhắc • \(slot.slotType.rawValue)")) {
-                    DatePicker("Khung giờ", selection: $pickedTime, displayedComponents: .hourAndMinute)
-                    Toggle("Bắn thông báo nhắc đến giờ ăn", isOn: $notifyEnabled)
-                }
-            }
-            .navigationTitle(slot.slotType.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                notifyEnabled = slot.notifyEnabled
-                var c = DateComponents()
-                c.hour = slot.hour
-                c.minute = slot.minute
-                pickedTime = Calendar.current.date(from: c) ?? Date()
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Hủy") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Lưu") {
-                        let h = Calendar.current.component(.hour, from: pickedTime)
-                        let m = Calendar.current.component(.minute, from: pickedTime)
-                        hub.updateSlotTime(weekday: weekday, slotType: slot.slotType, hour: h, minute: m, notify: notifyEnabled)
-                        dismiss()
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct AddWorkoutTaskSheet: View {
     @EnvironmentObject var hub: PersonalHubStore
     @Environment(\.dismiss) private var dismiss
 
-    let weekday: Weekday
+    let targetDate: Date
     @State private var title: String = ""
     @State private var detail: String = "4 hiệp × 10 lần"
 
     var body: some View {
+        let dateKey = PersonalHubStore.dateKey(targetDate)
         NavigationStack {
             Form {
-                Section(header: Text("Thêm mục vào \(weekday.fullLabel)")) {
+                Section(header: Text("Thêm mục vào ngày \(dateKey)")) {
                     TextField("Tên bài tập / việc cần làm", text: $title)
                     TextField("Chi tiết (vd: 4 hiệp × 12 lần • 40kg)", text: $detail)
                 }
@@ -722,9 +689,9 @@ struct AddWorkoutTaskSheet: View {
                     Button("Thêm") {
                         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !clean.isEmpty else { return }
-                        var plan = hub.workoutPlan(for: weekday)
-                        plan.tasks.append(WorkoutTaskItem(title: clean, detail: detail))
-                        hub.updateWorkoutPlan(plan)
+                        var plan = hub.dayPlan(forKey: dateKey)
+                        plan.workout.tasks.append(WorkoutTaskItem(title: clean, detail: detail))
+                        hub.saveDayPlan(plan)
                         dismiss()
                     }
                 }

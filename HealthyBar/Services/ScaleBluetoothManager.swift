@@ -29,6 +29,7 @@ final class ScaleBluetoothManager: NSObject, ObservableObject {
     }
 
     @Published var showAllBleDevices: Bool = false
+    var onNewReadingCaptured: ((ScaleReading) -> Void)? = nil
 
     // Bound scale preferences
     @Published var boundPeripheralUUID: String = UserDefaults.standard.string(forKey: "healthybar.bound_uuid") ?? "" {
@@ -177,7 +178,48 @@ final class ScaleBluetoothManager: NSObject, ObservableObject {
         savedReadings.sort { $0.timestamp > $1.timestamp }
         latestReading = savedReadings.first
         saveHistory()
+        onNewReadingCaptured?(entry)
         triggerSuccessHaptic()
+    }
+
+    func mergeServerReadings(_ serverList: [ServerReadingDTO], profile: UserProfile) {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoFallback = ISO8601DateFormatter()
+
+        var byId: [String: ScaleReading] = [:]
+        for local in savedReadings {
+            byId[local.id.uuidString.lowercased()] = local
+        }
+
+        for dto in serverList {
+            let uuid = UUID(uuidString: dto.id) ?? UUID()
+            let key = uuid.uuidString.lowercased()
+            let parsedDate = iso.date(from: dto.timestamp) ?? isoFallback.date(from: dto.timestamp) ?? Date()
+            let variant = ScaleProtocolVariant(rawValue: dto.protocolVariant) ?? .manualEntry
+            let comp = OkOkBodyCompositionCalculator.compute(
+                weightKg: dto.weightKg,
+                impedanceOhm: dto.impedanceOhm,
+                profile: profile
+            )
+            byId[key] = ScaleReading(
+                id: uuid,
+                timestamp: parsedDate,
+                weightKg: dto.weightKg,
+                impedanceOhm: dto.impedanceOhm,
+                isLocked: true,
+                protocolVariant: variant,
+                deviceName: dto.deviceName,
+                hardwareId: dto.hardwareId,
+                rawHex: dto.rawHex,
+                composition: comp
+            )
+        }
+
+        let merged = Array(byId.values).sorted { $0.timestamp > $1.timestamp }
+        savedReadings = merged
+        latestReading = merged.first
+        saveHistory()
     }
 
     func clearLogs() {
@@ -350,6 +392,7 @@ final class ScaleBluetoothManager: NSObject, ObservableObject {
         let zText = impedanceOhm.map { String(format: "%.0f Ω", $0) } ?? "Không có Ω"
         statusMessage = String(format: "Đã chốt thành công: %.2f kg (%@)", weightKg, zText)
         appendLog(String(format: "✅ CHỐT SỐ: %.2f kg | %@ | %@ | Hex: %@", weightKg, zText, variant.rawValue, rawHex))
+        onNewReadingCaptured?(reading)
         triggerSuccessHaptic()
     }
 

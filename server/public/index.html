@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthyBar Web Admin — Quản Trị Lịch Cá Nhân</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">HB</div>
+      <div>
+        <h1>HealthyBar Admin</h1>
+        <p>Quản trị Lịch Ăn • Lịch Tập • Chỉ Số Cân Nặng trên Server cá nhân</p>
+      </div>
+    </div>
+
+    <nav class="main-nav">
+      <button class="nav-btn active" data-tab="calendar">📅 Lịch Ăn & Tập Theo Ngày</button>
+      <button class="nav-btn" data-tab="foods">🍗 Kho Thực Phẩm</button>
+      <button class="nav-btn" data-tab="metrics">⚖️ Biểu Đồ Cân & Mục Tiêu</button>
+    </nav>
+
+    <div class="server-pill" id="serverEndpointPill" title="Bấm để sao chép địa chỉ nhập vào iPhone">
+      <span class="dot"></span>
+      <span id="serverIpLabel">Đang tải địa chỉ IP...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: DAILY CALENDAR & EDITOR -->
+    <section id="tab-calendar" class="tab-panel active">
+      <div class="calendar-workspace">
+        <!-- Left: Monthly Calendar Grid -->
+        <div class="card calendar-card">
+          <div class="calendar-header">
+            <div class="cal-nav-group">
+              <button class="icon-btn" id="prevMonthBtn">◀</button>
+              <h2 id="calendarMonthTitle">Tháng 12 / 2026</h2>
+              <button class="icon-btn" id="nextMonthBtn">▶</button>
+            </div>
+            <div class="cal-quick-btns">
+              <button class="chip-btn" id="jumpTodayBtn">Hôm nay</button>
+              <button class="chip-btn accent" id="jumpTomorrowBtn">Ngày mai (Đi làm)</button>
+            </div>
+          </div>
+
+          <div class="weekday-header">
+            <div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div>
+          </div>
+          <div id="calendarGrid" class="calendar-grid"></div>
+
+          <div class="calendar-legend">
+            <span><i class="badge-dot meal"></i> Thực đơn (kcal)</span>
+            <span><i class="badge-dot workout"></i> Lịch tập</span>
+            <span><i class="badge-dot weight"></i> Đã cân (kg)</span>
+            <span><i class="badge-dot prep"></i> Đã chuẩn bị hộp cơm</span>
+          </div>
+        </div>
+
+        <!-- Right: Selected Date Editor -->
+        <div class="day-editor-col">
+          <!-- Selected Day Header + Bulk Copy -->
+          <div class="card day-header-card">
+            <div class="day-title-row">
+              <div>
+                <span class="eyebrow" id="selectedDayBadge">NGÀY ĐANG CHỌN</span>
+                <h2 id="selectedDateHeading">--/--/----</h2>
+              </div>
+              <div class="save-indicator" id="saveStatusText">✓ Đã đồng bộ Server</div>
+            </div>
+
+            <details class="copy-box">
+              <summary>📋 Sao chép nhanh lịch của ngày này sang nhiều ngày khác</summary>
+              <div class="copy-form">
+                <div class="form-row">
+                  <label>Từ ngày <input type="date" id="copyStartDate" /></label>
+                  <label>Đến ngày <input type="date" id="copyEndDate" /></label>
+                </div>
+                <div class="checkbox-row">
+                  <label><input type="checkbox" id="copyMealsCheck" checked /> Sao chép Thực đơn</label>
+                  <label><input type="checkbox" id="copyWorkoutCheck" checked /> Sao chép Lịch tập</label>
+                  <label><input type="checkbox" id="copySkipSundayCheck" checked /> Bỏ qua Chủ Nhật</label>
+                </div>
+                <button class="btn primary" id="applyBulkCopyBtn">Áp dụng cho dải ngày đã chọn</button>
+              </div>
+            </details>
+          </div>
+
+          <!-- Workout Editor for Selected Date -->
+          <div class="card">
+            <div class="section-head">
+              <h3>🏋️ Lịch Tập Của Ngày Này</h3>
+              <label class="toggle-inline">
+                <input type="checkbox" id="dayRestToggle" />
+                <span>Ngày nghỉ phục hồi</span>
+              </label>
+            </div>
+
+            <div id="workoutEditorBody">
+              <div class="form-row">
+                <label class="flex-2">
+                  Chủ đề buổi tập / Nhóm cơ
+                  <input type="text" id="workoutFocusInput" placeholder="VD: Ngực & Tay sau, Chân, Chạy bộ..." />
+                </label>
+                <label>
+                  Giờ nhắc iPhone
+                  <input type="time" id="workoutTimeInput" value="18:30" />
+                </label>
+                <label class="toggle-inline self-end">
+                  <input type="checkbox" id="workoutRemindCheck" checked />
+                  <span>Báo nhắc</span>
+                </label>
+              </div>
+
+              <div id="workoutTasksList" class="task-list"></div>
+
+              <form id="addWorkoutTaskForm" class="inline-add-form">
+                <input type="text" id="newTaskTitle" placeholder="Tên bài tập / việc cần làm (VD: Bench Press)..." required />
+                <input type="text" id="newTaskDetail" placeholder="Chi tiết (VD: 4 hiệp × 10 lần • 50kg)" />
+                <button type="submit" class="btn accent">+ Thêm bài</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Diet Plan Editor for Selected Date -->
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h3>🥗 Thực Đơn Theo Ngày</h3>
+                <p class="subtext" id="dayMacroSummaryText">0 / 1900 kcal</p>
+              </div>
+              <label class="toggle-inline prep-toggle">
+                <input type="checkbox" id="dayPrepDoneCheck" />
+                <span>Đã chuẩn bị xong hộp Sáng & Trưa</span>
+              </label>
+            </div>
+
+            <div class="macro-bars" id="dayMacroBars"></div>
+            <div id="prepIngredientsBanner" class="prep-banner"></div>
+
+            <div id="mealSlotsContainer" class="meal-slots"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: FOOD DATABASE -->
+    <section id="tab-foods" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <h3 id="foodFormHeading">➕ Thêm / Chỉnh sửa Món Ăn</h3>
+          <form id="foodEditorForm" class="stack-form">
+            <input type="hidden" id="editFoodId" />
+            <label>Tên thực phẩm / món ăn
+              <input type="text" id="foodNameInput" placeholder="VD: Ức gà sốt tiêu đen" required />
+            </label>
+            <div class="form-row">
+              <label>Nhóm thực phẩm
+                <select id="foodCatSelect">
+                  <option value="protein">Đạm (Protein)</option>
+                  <option value="carb">Tinh bột (Carb)</option>
+                  <option value="veggie">Rau củ & Xơ</option>
+                  <option value="healthyFat">Chất béo & Hạt</option>
+                  <option value="fruitDrink">Trái cây & Sữa</option>
+                  <option value="vnDish">Món Việt nhanh</option>
+                </select>
+              </label>
+              <label>Định lượng gốc
+                <input type="number" id="foodBaseAmtInput" value="100" step="1" min="1" required />
+              </label>
+              <label>Đơn vị
+                <input type="text" id="foodUnitInput" value="g" placeholder="g, ml, quả, tô..." required />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>Calo (kcal)
+                <input type="number" id="foodKcalInput" value="165" min="0" required />
+              </label>
+              <label>Đạm (g)
+                <input type="number" id="foodProtInput" value="31" step="0.1" min="0" required />
+              </label>
+              <label>Carb (g)
+                <input type="number" id="foodCarbInput" value="0" step="0.1" min="0" required />
+              </label>
+              <label>Béo (g)
+                <input type="number" id="foodFatInput" value="3.6" step="0.1" min="0" required />
+              </label>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn primary">Lưu vào Kho thực phẩm</button>
+              <button type="button" class="btn ghost" id="resetFoodFormBtn">Làm mới</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h3>Kho Thực Phẩm Hiện Có (<span id="foodTotalCount">0</span>)</h3>
+            <input type="search" id="foodTableSearch" placeholder="Tìm món ăn..." />
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tên món</th>
+                  <th>Định lượng</th>
+                  <th>Calo</th>
+                  <th>Đạm / Carb / Béo</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="foodsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: WEIGHT CHART & GLOBAL TARGETS -->
+    <section id="tab-metrics" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h3>📈 Biểu Đồ Cân Nặng & BMI Theo Tháng</h3>
+              <p class="subtext">Đồng bộ trực tiếp với Cân Bluetooth trên iPhone</p>
+            </div>
+            <form id="quickAddWeightForm" class="inline-add-form compact">
+              <input type="date" id="manualWeightDate" required />
+              <input type="number" id="manualWeightKg" step="0.05" min="20" max="250" placeholder="Số kg (VD: 66.4)" required />
+              <button type="submit" class="btn accent">+ Ghi cân</button>
+            </form>
+          </div>
+
+          <div id="webWeightChartBox" class="chart-box"></div>
+
+          <h4 class="mt-16">Lịch sử các lần cân gần nhất</h4>
+          <div class="table-scroll small">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Cân nặng</th>
+                  <th>BMI</th>
+                  <th>Trở kháng</th>
+                  <th>Nguồn</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="readingsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎯 Hồ Sơ Cơ Thể & Mục Tiêu Dinh Dưỡng</h3>
+          <form id="settingsForm" class="stack-form">
+            <div class="form-row">
+              <label>Giới tính
+                <select id="setGender">
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                </select>
+              </label>
+              <label>Tuổi
+                <input type="number" id="setAge" min="10" max="99" required />
+              </label>
+              <label>Chiều cao (cm)
+                <input type="number" id="setHeight" step="0.5" min="120" max="220" required />
+              </label>
+              <label>Cân mục tiêu (kg)
+                <input type="number" id="setTargetWeight" step="0.1" min="30" max="200" required />
+              </label>
+            </div>
+
+            <hr class="divider" />
+
+            <label>Tên giai đoạn Diet hiện tại
+              <input type="text" id="setPhaseTitle" placeholder="VD: Siết mỡ giữ cơ tháng 12" />
+            </label>
+            <div class="form-row">
+              <label>Calo mục tiêu / ngày
+                <input type="number" id="setDailyKcal" step="50" required />
+              </label>
+              <label>Đạm - Protein (g)
+                <input type="number" id="setProt" required />
+              </label>
+              <label>Tinh bột - Carb (g)
+                <input type="number" id="setCarb" required />
+              </label>
+              <label>Chất béo - Fat (g)
+                <input type="number" id="setFat" required />
+              </label>
+            </div>
+            <label>Mục tiêu Nước uống (ml/ngày)
+              <input type="number" id="setWaterGoal" step="250" required />
+            </label>
+
+            <hr class="divider" />
+            <h4>🔔 Giờ thông báo thông minh trên iPhone (Khung đi làm 7:30 – 18:00)</h4>
+            <div class="form-row">
+              <label class="toggle-inline">
+                <input type="checkbox" id="setLeaveWorkEnabled" />
+                <span>Nhắc sắp tan làm kiểm tra đồ mai</span>
+              </label>
+              <input type="time" id="setLeaveWorkTime" value="17:50" />
+            </div>
+            <div class="form-row">
+              <label class="toggle-inline">
+                <input type="checkbox" id="setPrepRemindEnabled" />
+                <span>Nhắc tối chuẩn bị hộp cơm Sáng & Trưa mai</span>
+              </label>
+              <input type="time" id="setPrepRemindTime" value="20:30" />
+            </div>
+            <label class="toggle-inline">
+              <input type="checkbox" id="setWaterRemindEnabled" />
+              <span>Nhắc uống nước giờ văn phòng (9:30, 11:00, 14:30, 16:30)</span>
+            </label>
+
+            <button type="submit" class="btn primary mt-12">Lưu Hồ Sơ & Mục Tiêu</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Pick Food to Add into Meal Slot -->
+  <div id="foodPickerModal" class="modal hidden">
+    <div class="modal-backdrop" id="closeFoodModalBackdrop"></div>
+    <div class="modal-content">
+      <div class="section-head">
+        <h3 id="modalSlotTitle">Thêm món vào bữa</h3>
+        <button class="icon-btn" id="closeFoodModalBtn">✕</button>
+      </div>
+      <div class="form-row">
+        <input type="search" id="modalFoodSearch" placeholder="Gõ tìm ức gà, cơm, khoai, trứng, phở..." />
+        <select id="modalFoodCatFilter">
+          <option value="">Tất cả nhóm</option>
+          <option value="protein">Đạm (Protein)</option>
+          <option value="carb">Tinh bột (Carb)</option>
+          <option value="veggie">Rau củ & Xơ</option>
+          <option value="healthyFat">Chất béo & Hạt</option>
+          <option value="fruitDrink">Trái cây & Sữa</option>
+          <option value="vnDish">Món Việt nhanh</option>
+        </select>
+      </div>
+      <div id="modalFoodList" class="modal-food-list"></div>
+    </div>
+  </div>
+
+  <div id="toastBanner" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

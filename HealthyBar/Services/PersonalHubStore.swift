@@ -2,103 +2,95 @@ import Foundation
 import UIKit
 
 final class PersonalHubStore: ObservableObject {
-    @Published var targets: NutritionTargets {
-        didSet { persist(); rescheduleNotifications() }
+    // MARK: - Server Connection State
+    @Published var serverBaseURL: String = UserDefaults.standard.string(forKey: "healthybar.server_url") ?? "http://192.168.110.251:3456" {
+        didSet {
+            let trimmed = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+            if trimmed != serverBaseURL {
+                serverBaseURL = trimmed
+                return
+            }
+            UserDefaults.standard.set(trimmed, forKey: "healthybar.server_url")
+        }
     }
-    @Published var customFoods: [FoodItem] {
-        didSet { persist() }
+    @Published var isServerOnline: Bool = false
+    @Published var isSyncing: Bool = false
+    @Published var syncStatusText: String = "Đang kết nối Server..."
+
+    // MARK: - Server-Backed Data (Mirrored Locally for Instant Startup)
+    @Published var settings: ServerGlobalSettings {
+        didSet { persistCache(); rescheduleNotifications() }
     }
-    @Published var weeklyDiet: [Weekday: [DayMealSlot]] {
-        didSet { persist(); rescheduleNotifications() }
+    @Published var foods: [FoodItem] {
+        didSet { persistCache() }
     }
-    @Published var weeklyWorkout: [Weekday: DayWorkoutPlan] {
-        didSet { persist(); rescheduleNotifications() }
+    @Published var daysByDate: [String: DailyPlanRecord] {
+        didSet { persistCache(); rescheduleNotifications() }
     }
-    @Published var reminderSettings: SmartReminderSettings {
-        didSet { persist(); rescheduleNotifications() }
-    }
+
+    // MARK: - Device-Local Alarm & Custom Ringtone Data
     @Published var alarms: [AlarmItem] {
-        didSet { persist(); rescheduleNotifications() }
+        didSet { persistCache(); rescheduleNotifications() }
     }
     @Published var customSounds: [CustomSoundItem] {
-        didSet { persist() }
+        didSet { persistCache() }
     }
 
-    // Daily tracking keyed by yyyy-MM-dd
-    @Published var completedMealItemsByDate: [String: [String]] {
-        didSet { persist() }
-    }
-    @Published var completedWorkoutTasksByDate: [String: [String]] {
-        didSet { persist() }
-    }
-    @Published var prepCompletedTargetDates: [String] {
-        didSet { persist(); rescheduleNotifications() }
-    }
-    @Published var waterIntakeByDate: [String: Int] {
-        didSet { persist() }
-    }
-
-    private struct Snapshot: Codable {
-        var targets: NutritionTargets
-        var customFoods: [FoodItem]
-        var weeklyDiet: [Weekday: [DayMealSlot]]
-        var weeklyWorkout: [Weekday: DayWorkoutPlan]
-        var reminderSettings: SmartReminderSettings
+    private struct LocalMirrorCache: Codable {
+        var settings: ServerGlobalSettings
+        var foods: [FoodItem]
+        var daysByDate: [String: DailyPlanRecord]
         var alarms: [AlarmItem]
         var customSounds: [CustomSoundItem]
-        var completedMealItemsByDate: [String: [String]]
-        var completedWorkoutTasksByDate: [String: [String]]
-        var prepCompletedTargetDates: [String]
-        var waterIntakeByDate: [String: Int]
     }
 
-    private let storeURL: URL = {
+    private let cacheURL: URL = {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return docs.appendingPathComponent("personal_hub_v2.json")
+        return docs.appendingPathComponent("server_mirror_v3.json")
     }()
 
     private var isBootstrapping = true
+    weak var attachedBleManager: ScaleBluetoothManager?
+    private var pollTimer: Timer?
 
     init() {
-        if let data = try? Data(contentsOf: storeURL),
-           let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            self.targets = snap.targets
-            self.customFoods = snap.customFoods
-            self.weeklyDiet = snap.weeklyDiet
-            self.weeklyWorkout = snap.weeklyWorkout
-            self.reminderSettings = snap.reminderSettings
-            self.alarms = snap.alarms
-            self.customSounds = snap.customSounds
-            self.completedMealItemsByDate = snap.completedMealItemsByDate
-            self.completedWorkoutTasksByDate = snap.completedWorkoutTasksByDate
-            self.prepCompletedTargetDates = snap.prepCompletedTargetDates
-            self.waterIntakeByDate = snap.waterIntakeByDate
+        if let data = try? Data(contentsOf: cacheURL),
+           let cached = try? JSONDecoder().decode(LocalMirrorCache.self, from: data) {
+            self.settings = cached.settings
+            self.foods = cached.foods.isEmpty ? FoodDatabase.builtInFoods : cached.foods
+            self.daysByDate = cached.daysByDate
+            self.alarms = cached.alarms
+            self.customSounds = cached.customSounds
         } else {
-            self.targets = NutritionTargets()
-            self.customFoods = []
-            self.weeklyDiet = FoodDatabase.defaultDietWeek()
-            self.weeklyWorkout = FoodDatabase.defaultWorkoutWeek()
-            self.reminderSettings = SmartReminderSettings()
+            self.settings = ServerGlobalSettings()
+            self.foods = FoodDatabase.builtInFoods
+            self.daysByDate = [:]
             self.alarms = [
                 AlarmItem(
                     hour: 6,
                     minute: 15,
-                    label: "Thức dậy cân sáng & Chuẩn bị đi làm",
+                    label: "Thức dậy cân sáng & Đi làm",
                     repeatWeekdays: [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday],
                     isEnabled: false
                 )
             ]
             self.customSounds = []
-            self.completedMealItemsByDate = [:]
-            self.completedWorkoutTasksByDate = [:]
-            self.prepCompletedTargetDates = []
-            self.waterIntakeByDate = [:]
         }
         isBootstrapping = false
     }
 
-    var allFoods: [FoodItem] {
-        customFoods + FoodDatabase.builtInFoods
+    func attachAndStartAutoSync(ble: ScaleBluetoothManager) {
+        self.attachedBleManager = ble
+        ble.onNewReadingCaptured = { [weak self] reading in
+            self?.pushReadingToServer(reading)
+        }
+        syncWithServer()
+
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
+            self?.syncWithServer(silent: true)
+        }
     }
 
     // MARK: - Date Helpers
@@ -114,94 +106,50 @@ final class PersonalHubStore: ObservableObject {
         Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
     }
 
-    // MARK: - Diet Queries & Tickboxes
-    func mealSlots(for weekday: Weekday) -> [DayMealSlot] {
-        weeklyDiet[weekday] ?? FoodDatabase.defaultDietWeek()[weekday] ?? []
+    func dayPlan(for date: Date) -> DailyPlanRecord {
+        let key = Self.dateKey(date)
+        return daysByDate[key] ?? DailyPlanRecord.empty(for: key)
     }
 
-    func todayMealSlots() -> [DayMealSlot] {
-        mealSlots(for: Weekday.from(date: todayDate))
+    func dayPlan(forKey key: String) -> DailyPlanRecord {
+        daysByDate[key] ?? DailyPlanRecord.empty(for: key)
     }
+
+    var todayPlan: DailyPlanRecord { dayPlan(for: todayDate) }
+    var tomorrowPlan: DailyPlanRecord { dayPlan(for: tomorrowDate) }
 
     func tomorrowCarrySlots() -> [DayMealSlot] {
-        let tmrWeekday = Weekday.from(date: tomorrowDate)
-        return mealSlots(for: tmrWeekday).filter { $0.slotType.isCarryToWork }
+        tomorrowPlan.meals.filter { $0.slotType.isCarryToWork }
     }
 
-    /// Aggregates duplicate ingredients across tomorrow's Breakfast + Lunch so the user knows exact total grams to prep tonight!
     func tomorrowPrepAggregatedIngredients() -> [String] {
-        struct Agg {
-            var name: String
-            var unit: String
-            var total: Double
-        }
+        struct Agg { var name: String; var unit: String; var total: Double }
         var map: [String: Agg] = [:]
         var order: [String] = []
         for slot in tomorrowCarrySlots() {
             for item in slot.items {
-                let key = "\(item.foodName.lowercased())|\(item.unit.lowercased())"
-                if var existing = map[key] {
-                    existing.total += item.amount
-                    map[key] = existing
+                let k = "\(item.foodName.lowercased())|\(item.unit.lowercased())"
+                if var ex = map[k] {
+                    ex.total += item.amount
+                    map[k] = ex
                 } else {
-                    map[key] = Agg(name: item.foodName, unit: item.unit, total: item.amount)
-                    order.append(key)
+                    map[k] = Agg(name: item.foodName, unit: item.unit, total: item.amount)
+                    order.append(k)
                 }
             }
         }
-        return order.compactMap { key in
-            guard let agg = map[key] else { return nil }
-            let amtStr = agg.total.truncatingRemainder(dividingBy: 1) == 0
-                ? "\(Int(agg.total))"
-                : String(format: "%.1f", agg.total)
+        return order.compactMap { k in
+            guard let agg = map[k] else { return nil }
+            let amt = agg.total.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(agg.total))" : String(format: "%.1f", agg.total)
             let sep = (agg.unit == "g" || agg.unit == "ml") ? "" : " "
-            return "\(amtStr)\(sep)\(agg.unit) \(agg.name)"
+            return "\(amt)\(sep)\(agg.unit) \(agg.name)"
         }
-    }
-
-    func isMealItemDone(_ entryId: UUID, on date: Date = Date()) -> Bool {
-        let key = Self.dateKey(date)
-        return completedMealItemsByDate[key]?.contains(entryId.uuidString) ?? false
-    }
-
-    func toggleMealItemDone(_ entryId: UUID, on date: Date = Date()) {
-        let key = Self.dateKey(date)
-        var arr = completedMealItemsByDate[key] ?? []
-        if let idx = arr.firstIndex(of: entryId.uuidString) {
-            arr.remove(at: idx)
-        } else {
-            arr.append(entryId.uuidString)
-            lightHaptic()
-        }
-        completedMealItemsByDate[key] = arr
-    }
-
-    func isEntireSlotDone(_ slot: DayMealSlot, on date: Date = Date()) -> Bool {
-        guard !slot.items.isEmpty else { return false }
-        return slot.items.allSatisfy { isMealItemDone($0.id, on: date) }
-    }
-
-    func toggleEntireSlot(_ slot: DayMealSlot, on date: Date = Date()) {
-        let key = Self.dateKey(date)
-        var arr = completedMealItemsByDate[key] ?? []
-        let allDone = isEntireSlotDone(slot, on: date)
-        for item in slot.items {
-            arr.removeAll { $0 == item.id.uuidString }
-            if !allDone {
-                arr.append(item.id.uuidString)
-            }
-        }
-        if !allDone { lightHaptic() }
-        completedMealItemsByDate[key] = arr
     }
 
     func todayConsumedMacros() -> (kcal: Int, protein: Double, carb: Double, fat: Double) {
-        var k = 0
-        var p = 0.0
-        var c = 0.0
-        var f = 0.0
-        for slot in todayMealSlots() {
-            for item in slot.items where isMealItemDone(item.id, on: todayDate) {
+        var k = 0, p = 0.0, c = 0.0, f = 0.0
+        for slot in todayPlan.meals {
+            for item in slot.items where item.done {
                 k += item.totalKcal
                 p += item.totalProtein
                 c += item.totalCarb
@@ -211,150 +159,279 @@ final class PersonalHubStore: ObservableObject {
         return (k, p, c, f)
     }
 
-    func todayPlannedMacros() -> (kcal: Int, protein: Double, carb: Double, fat: Double) {
-        var k = 0
-        var p = 0.0
-        var c = 0.0
-        var f = 0.0
-        for slot in todayMealSlots() {
-            k += slot.totalKcal
-            p += slot.totalProtein
-            c += slot.totalCarb
-            f += slot.totalFat
+    // MARK: - Day Actions (Optimistic UI + Direct Server Sync)
+    func toggleMealItemDone(date: Date = Date(), entryId: String) {
+        let key = Self.dateKey(date)
+        var plan = dayPlan(forKey: key)
+        var newDone = false
+        for sIdx in plan.meals.indices {
+            for iIdx in plan.meals[sIdx].items.indices where plan.meals[sIdx].items[iIdx].id == entryId {
+                plan.meals[sIdx].items[iIdx].done.toggle()
+                newDone = plan.meals[sIdx].items[iIdx].done
+            }
         }
-        return (k, p, c, f)
+        daysByDate[key] = plan
+        lightHaptic()
+        sendQuickPatch(dateKey: key, body: ["action": "toggleMealItem", "itemId": entryId, "done": newDone])
     }
 
-    // MARK: - Tomorrow Meal Prep Tickbox
-    var isTomorrowPrepDone: Bool {
-        let key = Self.dateKey(tomorrowDate)
-        return prepCompletedTargetDates.contains(key)
+    func isEntireSlotDone(_ slot: DayMealSlot) -> Bool {
+        !slot.items.isEmpty && slot.items.allSatisfy { $0.done }
+    }
+
+    func toggleEntireSlot(date: Date = Date(), slotType: MealSlotType) {
+        let key = Self.dateKey(date)
+        var plan = dayPlan(forKey: key)
+        guard let idx = plan.meals.firstIndex(where: { $0.slotType == slotType }),
+              !plan.meals[idx].items.isEmpty else { return }
+        let nextDone = !plan.meals[idx].items.allSatisfy { $0.done }
+        for iIdx in plan.meals[idx].items.indices {
+            plan.meals[idx].items[iIdx].done = nextDone
+        }
+        daysByDate[key] = plan
+        lightHaptic()
+        sendQuickPatch(dateKey: key, body: ["action": "toggleMealSlot", "slotType": slotType.rawValue, "done": nextDone])
+    }
+
+    func toggleWorkoutTask(date: Date = Date(), taskId: String) {
+        let key = Self.dateKey(date)
+        var plan = dayPlan(forKey: key)
+        var newDone = false
+        for idx in plan.workout.tasks.indices where plan.workout.tasks[idx].id == taskId {
+            plan.workout.tasks[idx].done.toggle()
+            newDone = plan.workout.tasks[idx].done
+        }
+        daysByDate[key] = plan
+        lightHaptic()
+        sendQuickPatch(dateKey: key, body: ["action": "toggleWorkoutTask", "taskId": taskId, "done": newDone])
     }
 
     func toggleTomorrowPrepDone() {
         let key = Self.dateKey(tomorrowDate)
-        if let idx = prepCompletedTargetDates.firstIndex(of: key) {
-            prepCompletedTargetDates.remove(at: idx)
-        } else {
-            prepCompletedTargetDates.append(key)
-            lightHaptic()
-        }
-    }
-
-    // MARK: - Diet Editing
-    func addFoodToSlot(weekday: Weekday, slotType: MealSlotType, food: FoodItem, amount: Double) {
-        var slots = mealSlots(for: weekday)
-        if let idx = slots.firstIndex(where: { $0.slotType == slotType }) {
-            slots[idx].items.append(PlannedMealEntry.from(food: food, amount: amount))
-        }
-        weeklyDiet[weekday] = slots
-    }
-
-    func removeFoodFromSlot(weekday: Weekday, slotType: MealSlotType, entryId: UUID) {
-        var slots = mealSlots(for: weekday)
-        if let idx = slots.firstIndex(where: { $0.slotType == slotType }) {
-            slots[idx].items.removeAll { $0.id == entryId }
-        }
-        weeklyDiet[weekday] = slots
-    }
-
-    func updateSlotTime(weekday: Weekday, slotType: MealSlotType, hour: Int, minute: Int, notify: Bool) {
-        var slots = mealSlots(for: weekday)
-        if let idx = slots.firstIndex(where: { $0.slotType == slotType }) {
-            slots[idx].hour = hour
-            slots[idx].minute = minute
-            slots[idx].notifyEnabled = notify
-        }
-        weeklyDiet[weekday] = slots
-    }
-
-    func copyDayDietToWorkweek(from sourceDay: Weekday) {
-        let sourceSlots = mealSlots(for: sourceDay)
-        for targetDay in [Weekday.monday, .tuesday, .wednesday, .thursday, .friday, .saturday] where targetDay != sourceDay {
-            let cloned = sourceSlots.map { slot in
-                DayMealSlot(
-                    slotType: slot.slotType,
-                    hour: slot.hour,
-                    minute: slot.minute,
-                    notifyEnabled: slot.notifyEnabled,
-                    items: slot.items.map { item in
-                        var copy = item
-                        copy.id = UUID()
-                        return copy
-                    }
-                )
-            }
-            weeklyDiet[targetDay] = cloned
-        }
+        var plan = dayPlan(forKey: key)
+        plan.prepDone.toggle()
+        daysByDate[key] = plan
         lightHaptic()
+        sendQuickPatch(dateKey: key, body: ["action": "setPrepDone", "prepDone": plan.prepDone])
+    }
+
+    func adjustTodayWater(by deltaMl: Int) {
+        let key = Self.dateKey(todayDate)
+        var plan = dayPlan(forKey: key)
+        plan.waterMl = max(0, min(8000, plan.waterMl + deltaMl))
+        daysByDate[key] = plan
+        lightHaptic()
+        sendQuickPatch(dateKey: key, body: ["action": "setWaterMl", "waterMl": plan.waterMl])
+    }
+
+    // MARK: - Full Date Plan Editing (Synced with Server)
+    func saveDayPlan(_ updated: DailyPlanRecord) {
+        daysByDate[updated.date] = updated
+        guard let url = makeURL("/api/days/\(updated.date)"),
+              let body = try? JSONEncoder().encode(updated) else { return }
+        sendJsonRequest(url: url, method: "PUT", body: body) { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                if ok { self?.isServerOnline = true }
+            }
+        }
+    }
+
+    func addFoodToDate(date: Date, slotType: MealSlotType, food: FoodItem, amount: Double) {
+        let key = Self.dateKey(date)
+        var plan = dayPlan(forKey: key)
+        if let idx = plan.meals.firstIndex(where: { $0.slotType == slotType }) {
+            plan.meals[idx].items.append(PlannedMealEntry.from(food: food, amount: amount))
+        }
+        saveDayPlan(plan)
+    }
+
+    func removeFoodFromDate(date: Date, slotType: MealSlotType, entryId: String) {
+        let key = Self.dateKey(date)
+        var plan = dayPlan(forKey: key)
+        if let idx = plan.meals.firstIndex(where: { $0.slotType == slotType }) {
+            plan.meals[idx].items.removeAll { $0.id == entryId }
+        }
+        saveDayPlan(plan)
+    }
+
+    func copyDatePlanToRange(sourceDate: Date, startDate: Date, endDate: Date, copyMeals: Bool, copyWorkout: Bool, skipSunday: Bool) {
+        let srcKey = Self.dateKey(sourceDate)
+        var targets: [String] = []
+        var cur = Calendar.current.startOfDay(for: startDate)
+        let end = Calendar.current.startOfDay(for: endDate)
+        while cur <= end {
+            let wd = Weekday.from(date: cur)
+            if !(skipSunday && wd == .sunday) {
+                targets.append(Self.dateKey(cur))
+            }
+            guard let next = Calendar.current.date(byAdding: .day, value: 1, to: cur) else { break }
+            cur = next
+        }
+        guard !targets.isEmpty, let url = makeURL("/api/days/copy") else { return }
+        let payload: [String: Any] = [
+            "sourceDate": srcKey,
+            "targetDates": targets,
+            "copyMeals": copyMeals,
+            "copyWorkout": copyWorkout
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        sendJsonRequest(url: url, method: "POST", body: body) { [weak self] ok, _ in
+            if ok {
+                DispatchQueue.main.async { self?.syncWithServer(silent: true) }
+            }
+        }
+    }
+
+    func pushSettingsToServer() {
+        if let ble = attachedBleManager {
+            ble.userProfile.isMale = settings.isMale
+            ble.userProfile.age = settings.age
+            ble.userProfile.heightCm = settings.heightCm
+            ble.userProfile.targetWeightKg = settings.targetWeightKg
+        }
+        guard let url = makeURL("/api/settings"),
+              let body = try? JSONEncoder().encode(settings) else { return }
+        sendJsonRequest(url: url, method: "PUT", body: body) { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                if ok { self?.isServerOnline = true }
+            }
+        }
     }
 
     func addCustomFood(_ food: FoodItem) {
         var item = food
         item.isCustom = true
-        customFoods.insert(item, at: 0)
-    }
-
-    // MARK: - Workout Queries & Tickboxes
-    func workoutPlan(for weekday: Weekday) -> DayWorkoutPlan {
-        weeklyWorkout[weekday] ?? DayWorkoutPlan(weekday: weekday, focusTitle: "Tập luyện", isRestDay: false)
-    }
-
-    func todayWorkoutPlan() -> DayWorkoutPlan {
-        workoutPlan(for: Weekday.from(date: todayDate))
-    }
-
-    func isWorkoutTaskDone(_ taskId: UUID, on date: Date = Date()) -> Bool {
-        let key = Self.dateKey(date)
-        return completedWorkoutTasksByDate[key]?.contains(taskId.uuidString) ?? false
-    }
-
-    func toggleWorkoutTask(_ taskId: UUID, on date: Date = Date()) {
-        let key = Self.dateKey(date)
-        var arr = completedWorkoutTasksByDate[key] ?? []
-        if let idx = arr.firstIndex(of: taskId.uuidString) {
-            arr.remove(at: idx)
-        } else {
-            arr.append(taskId.uuidString)
-            lightHaptic()
+        foods.insert(item, at: 0)
+        guard let url = makeURL("/api/foods"),
+              let body = try? JSONEncoder().encode(item) else { return }
+        sendJsonRequest(url: url, method: "POST", body: body) { [weak self] ok, _ in
+            if ok {
+                DispatchQueue.main.async { self?.syncWithServer(silent: true) }
+            }
         }
-        completedWorkoutTasksByDate[key] = arr
     }
 
-    func updateWorkoutPlan(_ plan: DayWorkoutPlan) {
-        weeklyWorkout[plan.weekday] = plan
+    func pushReadingToServer(_ reading: ScaleReading) {
+        guard let url = makeURL("/api/readings") else { return }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let dto = ServerReadingDTO(
+            id: reading.id.uuidString,
+            timestamp: iso.string(from: reading.timestamp),
+            weightKg: reading.weightKg,
+            impedanceOhm: reading.impedanceOhm,
+            protocolVariant: reading.protocolVariant.rawValue,
+            deviceName: reading.deviceName,
+            hardwareId: reading.hardwareId,
+            rawHex: reading.rawHex
+        )
+        guard let body = try? JSONEncoder().encode(dto) else { return }
+        sendJsonRequest(url: url, method: "POST", body: body) { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                if ok { self?.isServerOnline = true }
+            }
+        }
     }
 
-    // MARK: - Water Intake
-    var todayWaterMl: Int {
-        waterIntakeByDate[Self.dateKey(todayDate)] ?? 0
+    // MARK: - Master Server Pull & Merge
+    func syncWithServer(silent: Bool = false) {
+        guard let url = makeURL("/api/state") else {
+            isServerOnline = false
+            syncStatusText = "URL Server chưa hợp lệ"
+            return
+        }
+        if !silent {
+            isSyncing = true
+            syncStatusText = "Đang đồng bộ với Server..."
+        }
+
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 5.0
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isSyncing = false
+
+                guard error == nil,
+                      let http = response as? HTTPURLResponse,
+                      http.statusCode == 200,
+                      let data = data,
+                      let decoded = try? JSONDecoder().decode(ServerFullStateResponse.self, from: data) else {
+                    self.isServerOnline = false
+                    self.syncStatusText = "Đang dùng bản lưu đệm (Chưa kết nối được Server)"
+                    return
+                }
+
+                self.isServerOnline = true
+                let fmt = DateFormatter()
+                fmt.dateFormat = "HH:mm:ss"
+                self.syncStatusText = "Đã đồng bộ Server lúc \(fmt.string(from: Date()))"
+
+                self.settings = decoded.settings
+                if !decoded.foods.isEmpty {
+                    self.foods = decoded.foods
+                }
+                self.daysByDate = decoded.days
+
+                if let ble = self.attachedBleManager {
+                    ble.userProfile.isMale = decoded.settings.isMale
+                    ble.userProfile.age = decoded.settings.age
+                    ble.userProfile.heightCm = decoded.settings.heightCm
+                    ble.userProfile.targetWeightKg = decoded.settings.targetWeightKg
+
+                    // Push any local BLE readings not yet on server
+                    let serverIds = Set(decoded.readings.map { $0.id.lowercased() })
+                    let unsynced = ble.savedReadings.filter { !serverIds.contains($0.id.uuidString.lowercased()) }
+                    for r in unsynced {
+                        self.pushReadingToServer(r)
+                    }
+                    ble.mergeServerReadings(decoded.readings, profile: ble.userProfile)
+                }
+            }
+        }.resume()
     }
 
-    func adjustTodayWater(by deltaMl: Int) {
-        let key = Self.dateKey(todayDate)
-        let current = waterIntakeByDate[key] ?? 0
-        waterIntakeByDate[key] = max(0, min(6000, current + deltaMl))
-        lightHaptic()
+    // MARK: - Networking Helpers
+    private func makeURL(_ path: String) -> URL? {
+        let base = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return nil }
+        return URL(string: base + path)
     }
 
-    // MARK: - Persistence & Notification Trigger
-    private func persist() {
+    private func sendQuickPatch(dateKey: String, body: [String: Any]) {
+        guard let url = makeURL("/api/days/\(dateKey)/quick"),
+              let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        sendJsonRequest(url: url, method: "PATCH", body: data) { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                if ok { self?.isServerOnline = true }
+            }
+        }
+    }
+
+    private func sendJsonRequest(url: URL, method: String, body: Data, completion: @escaping (Bool, Data?) -> Void) {
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 6.0
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+
+        URLSession.shared.dataTask(with: req) { data, response, err in
+            let ok = (err == nil) && ((response as? HTTPURLResponse)?.statusCode == 200)
+            completion(ok, data)
+        }.resume()
+    }
+
+    private func persistCache() {
         guard !isBootstrapping else { return }
-        let snap = Snapshot(
-            targets: targets,
-            customFoods: customFoods,
-            weeklyDiet: weeklyDiet,
-            weeklyWorkout: weeklyWorkout,
-            reminderSettings: reminderSettings,
+        let snap = LocalMirrorCache(
+            settings: settings,
+            foods: foods,
+            daysByDate: daysByDate,
             alarms: alarms,
-            customSounds: customSounds,
-            completedMealItemsByDate: completedMealItemsByDate,
-            completedWorkoutTasksByDate: completedWorkoutTasksByDate,
-            prepCompletedTargetDates: prepCompletedTargetDates,
-            waterIntakeByDate: waterIntakeByDate
+            customSounds: customSounds
         )
         if let data = try? JSONEncoder().encode(snap) {
-            try? data.write(to: storeURL, options: .atomic)
+            try? data.write(to: cacheURL, options: .atomic)
         }
     }
 

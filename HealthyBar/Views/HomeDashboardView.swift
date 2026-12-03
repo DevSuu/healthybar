@@ -26,7 +26,7 @@ struct HomeDashboardView: View {
 
     private var currentBMI: Double? {
         guard let w = currentWeight else { return nil }
-        let hm = max(1.0, ble.userProfile.heightCm / 100.0)
+        let hm = max(1.0, hub.settings.heightCm / 100.0)
         return ((w / (hm * hm)) * 10.0).rounded() / 10.0
     }
 
@@ -41,9 +41,8 @@ struct HomeDashboardView: View {
     private var monthlyPoints: [DailyChartPoint] {
         let cal = Calendar.current
         let comps = cal.dateComponents([.year, .month], from: displayedMonthDate)
-        let hm = max(1.0, ble.userProfile.heightCm / 100.0)
+        let hm = max(1.0, hub.settings.heightCm / 100.0)
 
-        // Keep latest reading per calendar day in the selected month
         var latestByDay: [Int: ScaleReading] = [:]
         for r in ble.savedReadings {
             let rc = cal.dateComponents([.year, .month, .day], from: r.timestamp)
@@ -84,6 +83,9 @@ struct HomeDashboardView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .refreshable {
+                hub.syncWithServer()
+            }
             .background(
                 LinearGradient(
                     colors: [
@@ -108,7 +110,7 @@ struct HomeDashboardView: View {
         }
     }
 
-    // MARK: - 1. Top Header
+    // MARK: - 1. Top Header + Server Sync Pill
     private var topHeaderBar: some View {
         let today = Date()
         let weekday = Weekday.from(date: today)
@@ -118,45 +120,67 @@ struct HomeDashboardView: View {
             return f.string(from: today)
         }()
 
-        return HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(weekday.fullLabel), \(dateFmt)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.mint)
-                Text("Tổng Quan Của Tôi")
-                    .font(.title2.weight(.bold))
-                    .foregroundColor(.white)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(weekday.fullLabel), \(dateFmt)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.mint)
+                    Text("Tổng Quan Của Tôi")
+                        .font(.title2.weight(.bold))
+                        .foregroundColor(.white)
+                }
+
+                Spacer()
+
+                Button {
+                    showManualWeightSheet = true
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundColor(.white.opacity(0.85))
+                        .padding(8)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+
+                Button {
+                    showScaleMeasureSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "scalemass.fill")
+                        Text("Cân BLE")
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color(red: 0.25, green: 0.92, blue: 0.74), in: Capsule())
+                }
             }
 
-            Spacer()
-
             Button {
-                showManualWeightSheet = true
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title3)
-                    .foregroundColor(.white.opacity(0.8))
-                    .padding(8)
-                    .background(Color.white.opacity(0.08), in: Circle())
-            }
-
-            Button {
-                showScaleMeasureSheet = true
+                hub.syncWithServer()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "scalemass.fill")
-                    Text("Cân BLE")
+                    Circle()
+                        .fill(hub.isServerOnline ? Color.mint : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(hub.syncStatusText)
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.75))
+                    Spacer()
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.caption2)
+                        .foregroundColor(.mint)
                 }
-                .font(.caption.weight(.bold))
-                .foregroundColor(.black)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color(red: 0.25, green: 0.92, blue: 0.74), in: Capsule())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.05), in: Capsule())
             }
         }
     }
 
-    // MARK: - 2. Monthly Weight & BMI Chart Card (HERO)
+    // MARK: - 2. Monthly Weight & BMI Chart Card
     private var monthlyWeightAndBmiCard: some View {
         let points = monthlyPoints
         let monthTitle: String = {
@@ -171,7 +195,6 @@ struct HomeDashboardView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
-            // Current Weight + BMI Headline
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("CÂN NẶNG & BMI HIỆN TẠI")
@@ -199,7 +222,7 @@ struct HomeDashboardView: View {
                     }
 
                     HStack(spacing: 12) {
-                        Text(String(format: "Mục tiêu: %.1f kg", ble.userProfile.targetWeightKg))
+                        Text(String(format: "Mục tiêu: %.1f kg", hub.settings.targetWeightKg))
                             .font(.caption2)
                             .foregroundColor(.cyan)
 
@@ -222,7 +245,6 @@ struct HomeDashboardView: View {
                 .frame(width: 96)
             }
 
-            // Month Switcher Bar
             HStack {
                 Button {
                     if let prev = Calendar.current.date(byAdding: .month, value: -1, to: displayedMonthDate) {
@@ -253,7 +275,6 @@ struct HomeDashboardView: View {
                 }
             }
 
-            // Swift Charts Area + Line Graph
             if points.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "chart.xyaxis.line")
@@ -301,10 +322,10 @@ struct HomeDashboardView: View {
     }
 
     private func monthlyChartBody(points: [DailyChartPoint]) -> some View {
-        let hm = max(1.0, ble.userProfile.heightCm / 100.0)
+        let hm = max(1.0, hub.settings.heightCm / 100.0)
         let targetVal = chartModeBMI
-            ? ((ble.userProfile.targetWeightKg / (hm * hm)) * 10.0).rounded() / 10.0
-            : ble.userProfile.targetWeightKg
+            ? ((hub.settings.targetWeightKg / (hm * hm)) * 10.0).rounded() / 10.0
+            : hub.settings.targetWeightKg
 
         let values = points.map { chartModeBMI ? $0.bmi : $0.weightKg } + [targetVal]
         let minY = (values.min() ?? 50.0) - 1.5
@@ -351,7 +372,7 @@ struct HomeDashboardView: View {
             .chartYScale(domain: minY...maxY)
             .chartXScale(domain: 1...31)
             .chartXAxis {
-                AxisMarks(values: [1, 5, 10, 15, 20, 25, 30]) { val in
+                AxisMarks(values: [1, 5, 10, 15, 20, 25, 30]) { _ in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                         .foregroundStyle(Color.white.opacity(0.08))
                     AxisValueLabel()
@@ -383,23 +404,29 @@ struct HomeDashboardView: View {
         }
     }
 
-    // MARK: - 3. Tomorrow Work Meal-Prep Card (7:30 AM - 6:00 PM)
+    // MARK: - 3. Tomorrow Work Meal-Prep Card (Exact Date Synced With Web Admin)
     private var tomorrowWorkMealPrepCard: some View {
-        let tmrWeekday = Weekday.from(date: hub.tomorrowDate)
+        let tmrDate = hub.tomorrowDate
+        let tmrWeekday = Weekday.from(date: tmrDate)
+        let tmrLabel: String = {
+            let f = DateFormatter()
+            f.dateFormat = "dd/MM"
+            return "\(tmrWeekday.fullLabel) \(f.string(from: tmrDate))"
+        }()
         let carrySlots = hub.tomorrowCarrySlots()
         let totalPrepKcal = carrySlots.reduce(0) { $0 + $1.totalKcal }
         let totalPrepProtein = carrySlots.reduce(0.0) { $0 + $1.totalProtein }
         let aggregated = hub.tomorrowPrepAggregatedIngredients()
-        let prepDone = hub.isTomorrowPrepDone
+        let prepDone = hub.tomorrowPlan.prepDone
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Image(systemName: "Briefcase.fill".lowercased())
+                        Image(systemName: "briefcase.fill")
                             .font(.caption)
                             .foregroundColor(.yellow)
-                        Text("CHUẨN BỊ ĐI LÀM NGÀY MAI (\(tmrWeekday.fullLabel.uppercased()))")
+                        Text("CHUẨN BỊ ĐI LÀM NGÀY MAI (\(tmrLabel.uppercased()))")
                             .font(.system(size: 11, weight: .heavy))
                             .foregroundColor(.yellow)
                     }
@@ -416,7 +443,7 @@ struct HomeDashboardView: View {
                         Image(systemName: slot.slotType.icon)
                             .font(.caption)
                             .foregroundColor(.mint)
-                        Text("\(slot.slotType.rawValue) (\(slot.timeString))")
+                        Text("\(slot.slotType.displayTitle) (\(slot.timeString))")
                             .font(.caption.weight(.bold))
                             .foregroundColor(.white)
                         Spacer()
@@ -426,7 +453,7 @@ struct HomeDashboardView: View {
                     }
 
                     if slot.items.isEmpty {
-                        Text("Chưa chọn món — vào mục Kế Hoạch để thêm món")
+                        Text("Chưa có món cho \(tmrLabel) — hãy đặt trên Website quản trị hoặc tab Lịch Ngày")
                             .font(.caption2)
                             .foregroundColor(.white.opacity(0.45))
                     } else {
@@ -489,8 +516,8 @@ struct HomeDashboardView: View {
 
     // MARK: - 4. Office Water Quick Bar
     private var officeWaterCard: some View {
-        let current = hub.todayWaterMl
-        let goal = max(500, hub.targets.waterGoalMl)
+        let current = hub.todayPlan.waterMl
+        let goal = max(500, hub.settings.waterGoalMl)
         let ratio = min(1.0, Double(current) / Double(goal))
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -506,8 +533,7 @@ struct HomeDashboardView: View {
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.1))
+                    Capsule().fill(Color.white.opacity(0.1))
                     Capsule()
                         .fill(LinearGradient(colors: [.cyan, .mint], startPoint: .leading, endPoint: .trailing))
                         .frame(width: geo.size.width * ratio)
@@ -516,9 +542,7 @@ struct HomeDashboardView: View {
             .frame(height: 8)
 
             HStack(spacing: 10) {
-                Button {
-                    hub.adjustTodayWater(by: -250)
-                } label: {
+                Button { hub.adjustTodayWater(by: -250) } label: {
                     Text("-250 ml")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 10)
@@ -527,9 +551,7 @@ struct HomeDashboardView: View {
                         .foregroundColor(.white.opacity(0.75))
                 }
 
-                Button {
-                    hub.adjustTodayWater(by: 250)
-                } label: {
+                Button { hub.adjustTodayWater(by: 250) } label: {
                     Label("+250 ml (1 cốc)", systemImage: "plus")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 14)
@@ -538,10 +560,8 @@ struct HomeDashboardView: View {
                         .foregroundColor(.cyan)
                 }
 
-                Button {
-                    hub.adjustTodayWater(by: 500)
-                } label: {
-                    Text("+500 ml (1 bình)")
+                Button { hub.adjustTodayWater(by: 500) } label: {
+                    Text("+500 ml")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -555,32 +575,32 @@ struct HomeDashboardView: View {
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    // MARK: - 5. Today's Workout Checklist Card
+    // MARK: - 5. Today's Workout Checklist Card (Exact Date Synced)
     private var todayWorkoutChecklistCard: some View {
-        let plan = hub.todayWorkoutPlan()
-        let doneCount = plan.tasks.filter { hub.isWorkoutTaskDone($0.id) }.count
+        let workout = hub.todayPlan.workout
+        let doneCount = workout.tasks.filter { $0.done }.count
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Lịch tập hôm nay • \(plan.weekday.fullLabel)", systemImage: "dumbbell.fill")
+                Label("Lịch tập hôm nay (\(PersonalHubStore.dateKey()))", systemImage: "dumbbell.fill")
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(.white)
                 Spacer()
-                if !plan.isRestDay && !plan.tasks.isEmpty {
-                    Text("\(doneCount)/\(plan.tasks.count) hoàn thành")
+                if !workout.isRestDay && !workout.tasks.isEmpty {
+                    Text("\(doneCount)/\(workout.tasks.count) hoàn thành")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(doneCount == plan.tasks.count ? Color.mint.opacity(0.25) : Color.white.opacity(0.1), in: Capsule())
-                        .foregroundColor(doneCount == plan.tasks.count ? .mint : .white.opacity(0.8))
+                        .background(doneCount == workout.tasks.count ? Color.mint.opacity(0.25) : Color.white.opacity(0.1), in: Capsule())
+                        .foregroundColor(doneCount == workout.tasks.count ? .mint : .white.opacity(0.8))
                 }
             }
 
-            if plan.isRestDay {
+            if workout.isRestDay {
                 HStack(spacing: 10) {
                     Image(systemName: "bed.double.fill")
                         .foregroundColor(.mint)
-                    Text("\(plan.focusTitle) — Hôm nay lịch nghỉ phục hồi cơ.")
+                    Text("\(workout.focusTitle.isEmpty ? "Ngày nghỉ" : workout.focusTitle) — Hôm nay lịch nghỉ phục hồi cơ.")
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.8))
                 }
@@ -588,30 +608,31 @@ struct HomeDashboardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.mint.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             } else {
-                Text("Chủ đề: \(plan.focusTitle) • Giờ nhắc: \(plan.timeString)")
-                    .font(.caption)
-                    .foregroundColor(.mint)
+                if !workout.focusTitle.isEmpty {
+                    Text("Chủ đề: \(workout.focusTitle) • Giờ nhắc: \(workout.timeString)")
+                        .font(.caption)
+                        .foregroundColor(.mint)
+                }
 
-                if plan.tasks.isEmpty {
-                    Text("Chưa có bài tập nào cho \(plan.weekday.fullLabel). Vào mục Kế Hoạch để thêm bài tập.")
+                if workout.tasks.isEmpty {
+                    Text("Chưa có bài tập nào cho ngày hôm nay — đặt lịch trên Website quản trị hoặc tab Lịch Ngày.")
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.6))
                 } else {
-                    ForEach(plan.tasks) { task in
-                        let checked = hub.isWorkoutTaskDone(task.id)
+                    ForEach(workout.tasks) { task in
                         Button {
-                            hub.toggleWorkoutTask(task.id)
+                            hub.toggleWorkoutTask(taskId: task.id)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
-                                    .foregroundColor(checked ? .mint : .white.opacity(0.45))
+                                    .foregroundColor(task.done ? .mint : .white.opacity(0.45))
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(task.title)
                                         .font(.subheadline.weight(.semibold))
-                                        .strikethrough(checked, color: .white.opacity(0.6))
-                                        .foregroundColor(checked ? .white.opacity(0.55) : .white)
+                                        .strikethrough(task.done, color: .white.opacity(0.6))
+                                        .foregroundColor(task.done ? .white.opacity(0.55) : .white)
                                     if !task.detail.isEmpty {
                                         Text(task.detail)
                                             .font(.caption2)
@@ -631,26 +652,26 @@ struct HomeDashboardView: View {
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    // MARK: - 6. Today's Diet & Macro Checklist Card
+    // MARK: - 6. Today's Diet Checklist Card (Exact Date Synced)
     private var todayDietChecklistCard: some View {
         let consumed = hub.todayConsumedMacros()
-        let slots = hub.todayMealSlots()
+        let slots = hub.todayPlan.meals
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Thực đơn hôm nay (\(hub.targets.phaseTitle))", systemImage: "fork.knife.circle.fill")
+                Label("Thực đơn hôm nay (\(hub.settings.phaseTitle))", systemImage: "fork.knife.circle.fill")
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(.white)
                 Spacer()
-                Text("\(consumed.kcal) / \(hub.targets.dailyKcal) kcal")
+                Text("\(consumed.kcal) / \(hub.settings.dailyKcal) kcal")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundColor(.mint)
             }
 
             HStack(spacing: 8) {
-                macroMiniPill(name: "Đạm", val: Int(consumed.protein), goal: hub.targets.proteinGrams, color: .mint)
-                macroMiniPill(name: "Carb", val: Int(consumed.carb), goal: hub.targets.carbGrams, color: .cyan)
-                macroMiniPill(name: "Béo", val: Int(consumed.fat), goal: hub.targets.fatGrams, color: .orange)
+                macroMiniPill(name: "Đạm", val: Int(consumed.protein), goal: hub.settings.proteinGrams, color: .mint)
+                macroMiniPill(name: "Carb", val: Int(consumed.carb), goal: hub.settings.carbGrams, color: .cyan)
+                macroMiniPill(name: "Béo", val: Int(consumed.fat), goal: hub.settings.fatGrams, color: .orange)
             }
 
             ForEach(slots) { slot in
@@ -658,12 +679,12 @@ struct HomeDashboardView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Button {
-                            hub.toggleEntireSlot(slot)
+                            hub.toggleEntireSlot(slotType: slot.slotType)
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: slotDone ? "checkmark.square.fill" : "square")
                                     .foregroundColor(slotDone ? .mint : .white.opacity(0.6))
-                                Text("\(slot.slotType.rawValue) • \(slot.timeString)")
+                                Text("\(slot.slotType.displayTitle) • \(slot.timeString)")
                                     .font(.caption.weight(.bold))
                                     .foregroundColor(.white)
                             }
@@ -674,23 +695,28 @@ struct HomeDashboardView: View {
                             .foregroundColor(.white.opacity(0.65))
                     }
 
-                    ForEach(slot.items) { entry in
-                        let done = hub.isMealItemDone(entry.id)
-                        Button {
-                            hub.toggleMealItemDone(entry.id)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                                    .font(.caption)
-                                    .foregroundColor(done ? .mint : .white.opacity(0.4))
-                                Text("\(entry.formattedAmount) \(entry.foodName)")
-                                    .font(.caption)
-                                    .strikethrough(done, color: .white.opacity(0.5))
-                                    .foregroundColor(done ? .white.opacity(0.5) : .white.opacity(0.88))
-                                Spacer()
-                                Text("\(entry.totalKcal) kcal")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundColor(.white.opacity(0.45))
+                    if slot.items.isEmpty {
+                        Text("Chưa có món ăn")
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.4))
+                    } else {
+                        ForEach(slot.items) { entry in
+                            Button {
+                                hub.toggleMealItemDone(entryId: entry.id)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: entry.done ? "checkmark.circle.fill" : "circle")
+                                        .font(.caption)
+                                        .foregroundColor(entry.done ? .mint : .white.opacity(0.4))
+                                    Text("\(entry.formattedAmount) \(entry.foodName)")
+                                        .font(.caption)
+                                        .strikethrough(entry.done, color: .white.opacity(0.5))
+                                        .foregroundColor(entry.done ? .white.opacity(0.5) : .white.opacity(0.88))
+                                    Spacer()
+                                    Text("\(entry.totalKcal) kcal")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundColor(.white.opacity(0.45))
+                                }
                             }
                         }
                     }
@@ -728,29 +754,6 @@ struct HomeDashboardView: View {
     }
 }
 
-// MARK: - Modal Wrapper for BLE Scale Live Weigh-In
-struct ScaleMeasureModalWrapper: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            MeasureView()
-            Button {
-                dismiss()
-            } label: {
-                Text("Đóng")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .padding(.top, 14)
-            .padding(.trailing, 56)
-        }
-    }
-}
-
-// MARK: - Manual Weight Entry Sheet
 struct ManualWeightEntrySheet: View {
     @EnvironmentObject var ble: ScaleBluetoothManager
     @Environment(\.dismiss) private var dismiss
@@ -761,7 +764,7 @@ struct ManualWeightEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(header: Text("Nhập cân nặng thủ công")) {
+                Section(header: Text("Nhập cân nặng thủ công (Đồng bộ lên Server)")) {
                     DatePicker("Ngày đo", selection: $selectedDate, displayedComponents: [.date, .hourAndMinute])
 
                     HStack {

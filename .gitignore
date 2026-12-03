@@ -12,3 +12,9 @@ Payload/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local Server SQLite Database
+server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

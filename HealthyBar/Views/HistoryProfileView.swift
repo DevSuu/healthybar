@@ -3,39 +3,48 @@ import UIKit
 
 struct HistoryProfileView: View {
     @EnvironmentObject var ble: ScaleBluetoothManager
+    @EnvironmentObject var hub: PersonalHubStore
     @State private var exportCopied = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section(
-                    header: Text("Thông số cơ thể của bạn"),
-                    footer: Text("Chiều cao, tuổi và giới tính được dùng để tính các chỉ số BIA (Mỡ, Cơ, Nước, BMR) từ số cân và điện trở chân (Ω), đồng thời gửi đồng bộ tới các dòng cân GATT.")
+                    header: Text("Thông số cơ thể của bạn (Đồng bộ Server)"),
+                    footer: Text("Chiều cao, tuổi và giới tính được dùng để tính các chỉ số BIA (Mỡ, Cơ, Nước, BMR) từ số cân và điện trở chân (Ω), đồng thời đồng bộ trực tiếp với Website quản trị.")
                 ) {
-                    Picker("Giới tính", selection: $ble.userProfile.isMale) {
+                    Picker("Giới tính", selection: $hub.settings.isMale) {
                         Text("Nam").tag(true)
                         Text("Nữ").tag(false)
                     }
 
-                    Stepper("Tuổi: \(ble.userProfile.age) tuổi", value: $ble.userProfile.age, in: 10...95)
+                    Stepper("Tuổi: \(hub.settings.age) tuổi", value: $hub.settings.age, in: 10...95)
 
                     HStack {
                         Text("Chiều cao")
                         Spacer()
-                        Text("\(Int(ble.userProfile.heightCm)) cm")
+                        Text("\(Int(hub.settings.heightCm)) cm")
                             .fontWeight(.semibold)
                             .foregroundColor(.mint)
                     }
-                    Slider(value: $ble.userProfile.heightCm, in: 130...210, step: 1)
+                    Slider(value: $hub.settings.heightCm, in: 130...210, step: 1)
 
                     HStack {
                         Text("Cân nặng mục tiêu")
                         Spacer()
-                        Text(String(format: "%.1f kg", ble.userProfile.targetWeightKg))
+                        Text(String(format: "%.1f kg", hub.settings.targetWeightKg))
                             .fontWeight(.semibold)
                             .foregroundColor(.cyan)
                     }
-                    Slider(value: $ble.userProfile.targetWeightKg, in: 35...130, step: 0.5)
+                    Slider(value: $hub.settings.targetWeightKg, in: 35...130, step: 0.5)
+
+                    Button {
+                        hub.pushSettingsToServer()
+                    } label: {
+                        Label("Lưu thông số lên Server", systemImage: "checkmark.icloud.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.mint)
+                    }
                 }
 
                 Section(header: HStack {

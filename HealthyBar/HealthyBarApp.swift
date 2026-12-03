@@ -7,6 +7,7 @@ struct HealthyBarApp: App {
     @StateObject private var hubStore = PersonalHubStore()
     @StateObject private var notifScheduler = NotificationScheduler.shared
     @StateObject private var audioManager = AlarmAudioManager.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -19,7 +20,12 @@ struct HealthyBarApp: App {
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = true
                     notifScheduler.requestPermissionIfNeeded()
-                    hubStore.rescheduleNotifications()
+                    hubStore.attachAndStartAutoSync(ble: bleManager)
+                }
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active {
+                        hubStore.syncWithServer(silent: true)
+                    }
                 }
         }
     }
@@ -38,7 +44,7 @@ struct MainTabView: View {
 
                 PlanSetupView()
                     .tabItem {
-                        Label("Kế Hoạch", systemImage: "calendar.badge.clock")
+                        Label("Lịch Ngày", systemImage: "calendar")
                     }
 
                 AlarmsAndSettingsView()

@@ -39,10 +39,6 @@ enum Weekday: Int, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var isWorkdayDefault: Bool {
-        self != .sunday
-    }
-
     static func from(date: Date, calendar: Calendar = .current) -> Weekday {
         let code = calendar.component(.weekday, from: date)
         return Weekday(rawValue: code) ?? .monday
@@ -50,29 +46,29 @@ enum Weekday: Int, Codable, CaseIterable, Identifiable {
 }
 
 enum FoodCategory: String, Codable, CaseIterable, Identifiable {
-    case protein = "Đạm (Protein)"
-    case carb = "Tinh bột (Carb)"
-    case veggie = "Rau củ & Xơ"
-    case healthyFat = "Chất béo & Hạt"
-    case fruitDrink = "Trái cây & Sữa"
-    case vnDish = "Món Việt nhanh"
+    case protein = "protein"
+    case carb = "carb"
+    case veggie = "veggie"
+    case healthyFat = "healthyFat"
+    case fruitDrink = "fruitDrink"
+    case vnDish = "vnDish"
 
     var id: String { rawValue }
 
-    var icon: String {
+    var displayName: String {
         switch self {
-        case .protein: return "fish.fill"
-        case .carb: return "takeoutbag.and.cup.and.straw.fill"
-        case .veggie: return "leaf.fill"
-        case .healthyFat: return "drop.circle.fill"
-        case .fruitDrink: return "cup.and.saucer.fill"
-        case .vnDish: return "fork.knife"
+        case .protein: return "Đạm (Protein)"
+        case .carb: return "Tinh bột (Carb)"
+        case .veggie: return "Rau củ & Xơ"
+        case .healthyFat: return "Chất béo & Hạt"
+        case .fruitDrink: return "Trái cây & Sữa"
+        case .vnDish: return "Món Việt nhanh"
         }
     }
 }
 
 struct FoodItem: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
+    var id: String = UUID().uuidString
     var name: String
     var category: FoodCategory
     var baseAmount: Double
@@ -85,12 +81,21 @@ struct FoodItem: Identifiable, Codable, Equatable {
 }
 
 enum MealSlotType: String, Codable, CaseIterable, Identifiable {
-    case breakfast = "Bữa Sáng"
-    case lunch = "Bữa Trưa"
-    case snack = "Bữa Phụ Chiều"
-    case dinner = "Bữa Tối"
+    case breakfast = "breakfast"
+    case lunch = "lunch"
+    case snack = "snack"
+    case dinner = "dinner"
 
     var id: String { rawValue }
+
+    var displayTitle: String {
+        switch self {
+        case .breakfast: return "Bữa Sáng"
+        case .lunch: return "Bữa Trưa"
+        case .snack: return "Bữa Phụ Chiều"
+        case .dinner: return "Bữa Tối"
+        }
+    }
 
     var workSubtitle: String {
         switch self {
@@ -105,24 +110,6 @@ enum MealSlotType: String, Codable, CaseIterable, Identifiable {
         self == .breakfast || self == .lunch
     }
 
-    var defaultHour: Int {
-        switch self {
-        case .breakfast: return 7
-        case .lunch: return 12
-        case .snack: return 15
-        case .dinner: return 19
-        }
-    }
-
-    var defaultMinute: Int {
-        switch self {
-        case .breakfast: return 15
-        case .lunch: return 0
-        case .snack: return 30
-        case .dinner: return 0
-        }
-    }
-
     var icon: String {
         switch self {
         case .breakfast: return "sunrise.fill"
@@ -134,8 +121,8 @@ enum MealSlotType: String, Codable, CaseIterable, Identifiable {
 }
 
 struct PlannedMealEntry: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
-    var foodId: UUID
+    var id: String = UUID().uuidString
+    var foodId: String
     var foodName: String
     var unit: String
     var baseAmount: Double
@@ -144,6 +131,7 @@ struct PlannedMealEntry: Identifiable, Codable, Equatable {
     var proteinPerBase: Double
     var carbPerBase: Double
     var fatPerBase: Double
+    var done: Bool = false
 
     var ratio: Double {
         guard baseAmount > 0 else { return 1.0 }
@@ -183,13 +171,14 @@ struct PlannedMealEntry: Identifiable, Codable, Equatable {
             kcalPerBase: food.kcal,
             proteinPerBase: food.protein,
             carbPerBase: food.carb,
-            fatPerBase: food.fat
+            fatPerBase: food.fat,
+            done: false
         )
     }
 }
 
 struct DayMealSlot: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
+    var id: String { slotType.rawValue }
     var slotType: MealSlotType
     var hour: Int
     var minute: Int
@@ -217,25 +206,16 @@ struct DayMealSlot: Identifiable, Codable, Equatable {
     }
 }
 
-struct NutritionTargets: Codable, Equatable {
-    var phaseTitle: String = "Siết mỡ giữ cơ"
-    var dailyKcal: Int = 1900
-    var proteinGrams: Int = 145
-    var carbGrams: Int = 185
-    var fatGrams: Int = 55
-    var waterGoalMl: Int = 2500
-}
-
 struct WorkoutTaskItem: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
+    var id: String = UUID().uuidString
     var title: String
     var detail: String
+    var done: Bool = false
 }
 
-struct DayWorkoutPlan: Codable, Equatable {
-    var weekday: Weekday
-    var focusTitle: String
-    var isRestDay: Bool
+struct DailyWorkoutPlan: Codable, Equatable {
+    var focusTitle: String = ""
+    var isRestDay: Bool = false
     var remindHour: Int = 18
     var remindMinute: Int = 30
     var remindEnabled: Bool = true
@@ -246,16 +226,66 @@ struct DayWorkoutPlan: Codable, Equatable {
     }
 }
 
-struct SmartReminderSettings: Codable, Equatable {
+/// Exact Date Plan ("YYYY-MM-DD") synced 1:1 with PC Server SQLite `daily_plans`
+struct DailyPlanRecord: Codable, Equatable {
+    var date: String
+    var prepDone: Bool = false
+    var waterMl: Int = 0
+    var meals: [DayMealSlot]
+    var workout: DailyWorkoutPlan
+
+    static func empty(for dateKey: String) -> DailyPlanRecord {
+        DailyPlanRecord(
+            date: dateKey,
+            prepDone: false,
+            waterMl: 0,
+            meals: [
+                DayMealSlot(slotType: .breakfast, hour: 7, minute: 15, notifyEnabled: true, items: []),
+                DayMealSlot(slotType: .lunch, hour: 12, minute: 0, notifyEnabled: true, items: []),
+                DayMealSlot(slotType: .snack, hour: 15, minute: 30, notifyEnabled: false, items: []),
+                DayMealSlot(slotType: .dinner, hour: 19, minute: 0, notifyEnabled: true, items: [])
+            ],
+            workout: DailyWorkoutPlan()
+        )
+    }
+}
+
+struct ServerGlobalSettings: Codable, Equatable {
+    var isMale: Bool = true
+    var age: Int = 25
+    var heightCm: Double = 170.0
+    var targetWeightKg: Double = 65.0
+    var phaseTitle: String = "Siết mỡ giữ cơ"
+    var dailyKcal: Int = 1900
+    var proteinGrams: Int = 145
+    var carbGrams: Int = 185
+    var fatGrams: Int = 55
+    var waterGoalMl: Int = 2500
     var leaveWorkRemindEnabled: Bool = true
     var leaveWorkHour: Int = 17
     var leaveWorkMinute: Int = 50
-
     var eveningPrepRemindEnabled: Bool = true
     var eveningPrepHour: Int = 20
     var eveningPrepMinute: Int = 30
-
     var officeWaterRemindEnabled: Bool = true
+}
+
+struct ServerReadingDTO: Codable, Equatable {
+    var id: String
+    var timestamp: String
+    var weightKg: Double
+    var impedanceOhm: Double?
+    var protocolVariant: String
+    var deviceName: String
+    var hardwareId: String
+    var rawHex: String
+}
+
+struct ServerFullStateResponse: Codable {
+    var settings: ServerGlobalSettings
+    var foods: [FoodItem]
+    var days: [String: DailyPlanRecord]
+    var readings: [ServerReadingDTO]
 }
 
 struct CustomSoundItem: Identifiable, Codable, Equatable {

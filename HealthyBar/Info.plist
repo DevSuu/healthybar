@@ -22,6 +22,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>HealthyBar kết nối mạng nội bộ để đồng bộ lịch ăn, lịch tập và dữ liệu cân trực tiếp với Server trên máy tính của bạn.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>HealthyBar cần quyền Bluetooth để quét và nhận dữ liệu cân nặng, trở kháng trực tiếp từ chiếc cân thông minh của bạn.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
