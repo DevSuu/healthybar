@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#07111a" />
+  <title>HealthyBar</title>
+  <link rel="stylesheet" href="/mobile/mobile.css" />
+</head>
+<body>
+  <!-- Live OTA Update Banner (Appears automatically whenever server code updates!) -->
+  <div id="otaUpdateBanner" class="ota-banner hidden">
+    <span>✨ Đã có bản cập nhật tính năng mới!</span>
+    <button id="applyOtaNowBtn">Cập nhật ngay (1s)</button>
+  </div>
+
+  <!-- Main Scrollable Viewport -->
+  <main class="app-scroll" id="appScroll">
+    <!-- TAB 1: TRANG CHÍNH -->
+    <section id="tab-home" class="tab-page active">
+      <header class="top-header">
+        <div>
+          <div class="date-eyebrow" id="homeDateLabel">Thứ Sáu, 11/12/2026</div>
+          <h1 class="page-title">Tổng Quan Của Tôi</h1>
+        </div>
+        <div class="top-actions">
+          <button class="icon-circle" id="btnOpenManualWeight" aria-label="Nhập cân tay">＋</button>
+          <button class="ble-cta" id="btnOpenBleMeasure">⚖️ Cân BLE</button>
+        </div>
+      </header>
+
+      <div class="sync-bar" id="btnSyncBar">
+        <span class="status-dot" id="syncStatusDot"></span>
+        <span id="syncStatusText">Đang kiểm tra đồng bộ...</span>
+        <span class="sync-right" id="outboxBadge">↻</span>
+      </div>
+
+      <!-- 1. Monthly Weight & BMI Chart Card -->
+      <div class="card hero-card">
+        <div class="row-between align-top">
+          <div>
+            <div class="micro-tag">CÂN NẶNG & BMI HIỆN TẠI</div>
+            <div class="weight-hero-row">
+              <span class="weight-big" id="heroWeightVal">--.--</span>
+              <span class="weight-unit">kg</span>
+              <span class="bmi-badge" id="heroBmiBadge">BMI --</span>
+            </div>
+            <div class="hero-sub-row">
+              <span class="cyan" id="heroTargetText">Mục tiêu: 73.0 kg</span>
+              <span class="mint" id="heroMonthDeltaText"></span>
+            </div>
+          </div>
+
+          <div class="seg-mini">
+            <button class="seg-mini-btn active" data-chartmode="kg">Kg</button>
+            <button class="seg-mini-btn" data-chartmode="bmi">BMI</button>
+          </div>
+        </div>
+
+        <div class="month-nav-bar">
+          <button class="round-sm" id="btnPrevChartMonth">‹</button>
+          <span id="chartMonthTitle">Biểu đồ ngày • Tháng 12 / 2026</span>
+          <button class="round-sm" id="btnNextChartMonth">›</button>
+        </div>
+
+        <div id="monthlyChartSvgWrap" class="chart-svg-wrap"></div>
+        <div id="monthlyDayChips" class="chips-strip"></div>
+      </div>
+
+      <!-- 2. Tomorrow Carry-to-Work Meal Prep Card -->
+      <div class="card prep-card">
+        <div class="prep-eyebrow" id="tomorrowPrepHeading">💼 CHUẨN BỊ ĐI LÀM NGÀY MAI</div>
+        <div class="muted-xs" id="tomorrowPrepMeta">Khung 7:30 sáng – 18:00 chiều</div>
+        <div id="tonightCookDoubleBanner" class="cook-double-box hidden"></div>
+        <div id="tomorrowPrepSlots" class="mt-8"></div>
+        <div id="tomorrowAggBox" class="agg-ingredients hidden"></div>
+        <button class="prep-done-btn" id="btnToggleTomorrowPrep">
+          <span id="prepCheckIcon">☐</span>
+          <span id="prepCheckLabel">Tick khi đã chuẩn bị xong đồ ăn Sáng & Trưa mai</span>
+        </button>
+      </div>
+
+      <!-- 3. Office Water Tracker -->
+      <div class="card">
+        <div class="row-between">
+          <strong class="cyan">💧 Nước uống hôm nay</strong>
+          <strong id="waterProgressLabel">0 / 2800 ml</strong>
+        </div>
+        <div class="progress-track"><div id="waterProgressBar" class="progress-fill"></div></div>
+        <div class="water-actions">
+          <button class="chip-action" data-water="-250">-250 ml</button>
+          <button class="chip-action primary-cyan" data-water="250">+250 ml (1 cốc)</button>
+          <button class="chip-action primary-mint" data-water="500">+500 ml</button>
+        </div>
+      </div>
+
+      <!-- 4. Today's Workout Checklist -->
+      <div class="card">
+        <div class="row-between">
+          <strong id="todayWorkoutHeading">🏋️ Lịch tập hôm nay</strong>
+          <span class="pill-badge" id="todayWorkoutCounter">0/0</span>
+        </div>
+        <div id="todayWorkoutContainer" class="mt-10"></div>
+      </div>
+
+      <!-- 5. Today's Diet & Macros Checklist -->
+      <div class="card">
+        <div class="row-between">
+          <strong id="todayDietHeading">🍴 Thực đơn hôm nay</strong>
+          <strong class="mint" id="todayCalorieRatio">0 / 1900 kcal</strong>
+        </div>
+        <div class="macro-grid-3" id="todayMacrosGrid"></div>
+        <div id="todayMealSlotsContainer" class="mt-10"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LỊCH NGÀY & ĐI CHỢ -->
+    <section id="tab-plan" class="tab-page">
+      <h2 class="center-nav-title">Lịch Theo Ngày & Đi Chợ</h2>
+
+      <div class="seg-bar-4">
+        <button class="seg4-btn active" data-plantab="diet">Thực đơn</button>
+        <button class="seg4-btn" data-plantab="workout">Lịch tập</button>
+        <button class="seg4-btn" data-plantab="grocery">Đi chợ</button>
+        <button class="seg4-btn" data-plantab="targets">Mục tiêu</button>
+      </div>
+
+      <!-- Date Picker Strip (Shared for Diet & Workout) -->
+      <div id="planDateSelectorCard" class="card">
+        <div class="row-between">
+          <span class="label-sm">Chọn ngày trên lịch:</span>
+          <input type="date" id="planDateInput" class="dark-input" />
+        </div>
+        <div id="planQuickDateStrip" class="date-pills-strip mt-10"></div>
+      </div>
+
+      <!-- Sub-panel: Diet by Date -->
+      <div id="planSubDiet">
+        <div class="card">
+          <div class="row-between">
+            <strong id="planDaySummaryTitle">Thực đơn ngày</strong>
+            <strong class="mint" id="planDaySummaryKcal">0 kcal</strong>
+          </div>
+          <div class="muted-xs mt-4" id="planDaySummaryMacros">Đạm: 0g • Carb: 0g • Béo: 0g</div>
+        </div>
+        <div id="planDaySlotsEditor"></div>
+      </div>
+
+      <!-- Sub-panel: Workout by Date -->
+      <div id="planSubWorkout" class="hidden">
+        <div class="card">
+          <div class="row-between">
+            <strong id="planWorkoutDayTitle">Lịch tập ngày</strong>
+            <label class="inline-switch">
+              <input type="checkbox" id="planRestDayCheck" />
+              <span>Ngày nghỉ</span>
+            </label>
+          </div>
+          <div id="planWorkoutFields" class="mt-10">
+            <input type="text" id="planWorkoutFocusInput" class="dark-input full-w" placeholder="Chủ đề buổi tập (VD: Ngực & Vai ngang)..." />
+            <div class="row-between mt-10">
+              <label class="inline-switch">
+                <input type="checkbox" id="planWorkoutRemindCheck" checked />
+                <span>Nhắc giờ tập</span>
+              </label>
+              <input type="time" id="planWorkoutTimeInput" class="dark-input" value="18:30" />
+            </div>
+            <div id="planWorkoutTasksEditor" class="mt-10"></div>
+            <button class="outline-mint-btn full-w mt-10" id="btnOpenAddWorkoutTask">+ Thêm bài tập mới</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-panel: Weekly Grocery & Bowl/Spoon Guide -->
+      <div id="planSubGrocery" class="hidden">
+        <div class="card">
+          <strong class="mint">🥣 Quy đổi bằng bát, thìa & mắt thường</strong>
+          <div class="portion-list mt-10" id="portionGuideList"></div>
+        </div>
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <strong>🛒 Danh sách đi chợ 1 tuần</strong>
+              <div class="muted-xs">~750.000 – 910.000đ/tuần (Chỉ cân thịt lúc mua)</div>
+            </div>
+            <button class="text-btn cyan" id="btnResetMobileGrocery">Làm mới</button>
+          </div>
+          <div id="mobileGroceryGroups" class="mt-10"></div>
+        </div>
+      </div>
+
+      <!-- Sub-panel: Macro & Body Targets -->
+      <div id="planSubTargets" class="hidden">
+        <div class="card stack-gap">
+          <strong>🎯 Hồ sơ & Mục tiêu Dinh dưỡng</strong>
+          <label class="field-lbl">Tên giai đoạn
+            <input type="text" id="targetPhaseInput" class="dark-input full-w" />
+          </label>
+          <div class="grid-2">
+            <label class="field-lbl">Chiều cao (cm)
+              <input type="number" id="targetHeightInput" class="dark-input full-w" step="0.5" />
+            </label>
+            <label class="field-lbl">Cân mục tiêu (kg)
+              <input type="number" id="targetWeightInput" class="dark-input full-w" step="0.1" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field-lbl">Calo / ngày
+              <input type="number" id="targetKcalInput" class="dark-input full-w" step="50" />
+            </label>
+            <label class="field-lbl">Nước uống (ml)
+              <input type="number" id="targetWaterInput" class="dark-input full-w" step="250" />
+            </label>
+          </div>
+          <div class="grid-3">
+            <label class="field-lbl">Đạm (g)
+              <input type="number" id="targetProtInput" class="dark-input full-w" />
+            </label>
+            <label class="field-lbl">Carb (g)
+              <input type="number" id="targetCarbInput" class="dark-input full-w" />
+            </label>
+            <label class="field-lbl">Béo (g)
+              <input type="number" id="targetFatInput" class="dark-input full-w" />
+            </label>
+          </div>
+          <button class="solid-mint-btn full-w" id="btnSaveTargets">Lưu Mục Tiêu Lên Server</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: BÁO THỨC, CÂN BLE & CÀI ĐẶT -->
+    <section id="tab-settings" class="tab-page">
+      <h2 class="center-nav-title">Báo Thức & Thiết Bị</h2>
+
+      <!-- 1. OTA Live Update Status Card -->
+      <div class="card hero-card">
+        <div class="row-between">
+          <div>
+            <div class="micro-tag">CẬP NHẬT TRỰC TIẾP TRONG APP (OTA)</div>
+            <div class="ota-ver-text" id="otaVersionLabel">Phiên bản OTA: Đang kiểm tra...</div>
+          </div>
+          <button class="chip-action primary-mint" id="btnCheckOtaManual">Kiểm tra cập nhật</button>
+        </div>
+        <div class="muted-xs mt-4">Mọi tính năng mới từ Server tự động cập nhật tại đây mà không cần cài lại file .ipa!</div>
+      </div>
+
+      <!-- 2. Native iPhone Alarms & Custom MP3/Voice -->
+      <div class="card">
+        <div class="row-between">
+          <strong>⏰ Báo thức hẹn giờ</strong>
+          <button class="chip-action primary-mint" id="btnOpenAddAlarm">+ Thêm báo thức</button>
+        </div>
+        <div id="alarmsListContainer" class="mt-10"></div>
+
+        <div class="sound-box mt-10">
+          <div class="label-sm">🎵 Kho Nhạc chuông (.mp3 / Ghi âm iPhone)</div>
+          <div class="water-actions mt-8">
+            <button class="chip-action primary-cyan" id="btnImportMp3Native">📁 Chọn file .mp3 / Ghi âm</button>
+            <button class="chip-action" id="btnRecordVoiceNative">🎙️ Thu âm trực tiếp</button>
+          </div>
+          <div id="customSoundsList" class="mt-8"></div>
+        </div>
+      </div>
+
+      <!-- 3. Smart Workday Notifications (7:30 - 18:00) -->
+      <div class="card stack-gap">
+        <strong>🔔 Thông báo thông minh giờ đi làm</strong>
+        <div class="row-between">
+          <label class="inline-switch">
+            <input type="checkbox" id="notifLeaveWorkCheck" />
+            <span>Nhắc tan làm kiểm tra đồ mai</span>
+          </label>
+          <input type="time" id="notifLeaveWorkTime" class="dark-input" value="17:50" />
+        </div>
+        <div class="row-between">
+          <label class="inline-switch">
+            <input type="checkbox" id="notifEveningPrepCheck" />
+            <span>Nhắc tối sơ chế hộp cơm mai</span>
+          </label>
+          <input type="time" id="notifEveningPrepTime" class="dark-input" value="20:30" />
+        </div>
+        <label class="inline-switch">
+          <input type="checkbox" id="notifWaterCheck" />
+          <span>Nhắc uống nước văn phòng (9:30, 11:00, 14:30, 16:30)</span>
+        </label>
+      </div>
+
+      <!-- 4. Bluetooth BLE Scale Diagnostics & Sniffer -->
+      <div class="card stack-gap">
+        <div class="row-between">
+          <strong>📡 Cân Thông Minh Bluetooth BLE</strong>
+          <span class="pill-badge" id="bleBoundBadge">Tự động</span>
+        </div>
+        <div class="muted-xs" id="bleStatusDetailText">Sẵn sàng nhận tín hiệu cân OKOK / Chipsea</div>
+        <div class="water-actions">
+          <button class="chip-action primary-mint" id="btnOpenBleFromSettings">Đo Cân & 12 Chỉ số</button>
+          <button class="chip-action primary-cyan" id="btnOpenBleSniffer">Dò Sóng & Khóa MAC</button>
+        </div>
+      </div>
+
+      <!-- 5. Account & Server Session -->
+      <div class="card stack-gap">
+        <div class="row-between">
+          <strong>🔐 Tài khoản đồng bộ Server</strong>
+          <span class="mint label-sm" id="accountUserLabel">admin</span>
+        </div>
+        <div class="muted-xs" id="accountServerUrlLabel">https://healthybar.i4t.pro.vn</div>
+        <button class="outline-mint-btn full-w" id="btnOpenLoginModal">Đổi tài khoản / Cấu hình Server</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Fixed iOS Bottom Tab Bar -->
+  <nav class="bottom-tabbar">
+    <button class="tabbar-btn active" data-tab="home">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+      <span>Trang Chính</span>
+    </button>
+    <button class="tabbar-btn" data-tab="plan">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <span>Lịch Ngày</span>
+    </button>
+    <button class="tabbar-btn" data-tab="settings">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>
+      <span>Báo Thức & Cài Đặt</span>
+    </button>
+  </nav>
+
+  <!-- SHEET 1: LIVE BLUETOOTH BLE SCALE DIAL & 12 BIA METRICS -->
+  <div id="sheetBleMeasure" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetBleMeasure"></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong>⚖️ Đo Cân Bluetooth BLE</strong>
+        <button class="pill-badge" data-close="sheetBleMeasure">Đóng</button>
+      </div>
+      <div class="ble-dial-ring" id="bleDialRing">
+        <div class="ble-dial-state" id="bleLiveStateText">BƯỚC CHÂN TRẦN LÊN CÂN</div>
+        <div class="ble-dial-kg"><span id="bleLiveKgText">0.00</span> <small>kg</small></div>
+        <div class="ble-dial-ohm" id="bleLiveOhmText">Đang lắng nghe sóng BLE...</div>
+      </div>
+      <div class="row-between">
+        <button class="chip-action" id="btnResetBleSession">↻ Đo lượt mới</button>
+        <button class="chip-action primary-cyan" id="btnSimulateBle">⚡ Mô phỏng cân thử</button>
+      </div>
+      <div id="bleRawHexBox" class="mono-box mt-10 hidden"></div>
+      <div id="bleBiaMetricsGrid" class="bia-grid-2 mt-10"></div>
+    </div>
+  </div>
+
+  <!-- SHEET 2: BLE SNIFFER & MAC BINDER -->
+  <div id="sheetBleSniffer" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetBleSniffer"></div>
+    <div class="sheet-panel tall">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong>📡 Dò Sóng Cân & Khóa Thiết Bị</strong>
+        <button class="pill-badge" data-close="sheetBleSniffer">Đóng</button>
+      </div>
+      <div class="row-between mt-10">
+        <label class="inline-switch">
+          <input type="checkbox" id="bleShowAllToggle" />
+          <span>Hiện tất cả thiết bị Bluetooth quanh đây</span>
+        </label>
+        <button class="text-btn red hidden" id="btnUnbindBleScale">Gỡ khóa cân</button>
+      </div>
+      <div id="bleDevicesList" class="mt-10"></div>
+      <div class="row-between mt-12">
+        <strong class="label-sm">Nhật ký gói tin Hex</strong>
+        <button class="text-btn cyan" id="btnCopyBleLogs">Sao chép Log</button>
+      </div>
+      <div id="bleLogsConsole" class="mono-box mt-4">Chưa có gói tin...</div>
+    </div>
+  </div>
+
+  <!-- SHEET 3: MANUAL WEIGHT ENTRY -->
+  <div id="sheetManualWeight" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetManualWeight"></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong>📝 Ghi Cân Nặng Thủ Công</strong>
+        <button class="pill-badge" data-close="sheetManualWeight">Hủy</button>
+      </div>
+      <div class="stack-gap mt-12">
+        <label class="field-lbl">Ngày đo
+          <input type="date" id="manualWeightDateInput" class="dark-input full-w" />
+        </label>
+        <label class="field-lbl">Số cân nặng (kg)
+          <input type="number" id="manualWeightKgInput" class="dark-input full-w" step="0.05" value="80.0" />
+        </label>
+        <button class="solid-mint-btn full-w" id="btnSaveManualWeight">Lưu Cân Nặng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHEET 4: FOOD PICKER FROM LIBRARY -->
+  <div id="sheetFoodPicker" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetFoodPicker"></div>
+    <div class="sheet-panel tall">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong id="foodPickerHeading">Thêm món ăn</strong>
+        <button class="pill-badge" data-close="sheetFoodPicker">Đóng</button>
+      </div>
+      <input type="search" id="foodPickerSearch" class="dark-input full-w mt-10" placeholder="Tìm ức gà, cơm, trứng, khoai..." />
+      <div id="foodPickerList" class="food-picker-scroll mt-10"></div>
+    </div>
+  </div>
+
+  <!-- SHEET 5: ADD ALARM -->
+  <div id="sheetAlarmEditor" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetAlarmEditor"></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong>⏰ Thiết lập Báo thức</strong>
+        <button class="pill-badge" data-close="sheetAlarmEditor">Hủy</button>
+      </div>
+      <div class="stack-gap mt-12">
+        <input type="time" id="alarmTimeInput" class="dark-input full-w time-hero" value="06:15" />
+        <input type="text" id="alarmLabelInput" class="dark-input full-w" placeholder="Nhãn báo thức (VD: Dậy cân sáng)" value="Dậy cân sáng & Đi làm" />
+        <div class="weekday-chips" id="alarmWeekdayChips"></div>
+        <label class="field-lbl">Nhạc chuông
+          <select id="alarmSoundSelect" class="dark-input full-w"></select>
+        </label>
+        <button class="solid-mint-btn full-w" id="btnSaveAlarm">Lưu Báo Thức</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHEET 6: ACCOUNT LOGIN -->
+  <div id="sheetLogin" class="bottom-sheet hidden">
+    <div class="sheet-backdrop" data-close="sheetLogin"></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <strong>🔐 Đăng Nhập Đồng Bộ Server</strong>
+        <button class="pill-badge" data-close="sheetLogin">Đóng</button>
+      </div>
+      <form id="mobileLoginForm" class="stack-gap mt-12">
+        <label class="field-lbl">Tên miền Server
+          <input type="url" id="loginServerUrl" class="dark-input full-w" value="https://healthybar.i4t.pro.vn" required />
+        </label>
+        <label class="field-lbl">Tài khoản
+          <input type="text" id="loginUser" class="dark-input full-w" value="admin" required />
+        </label>
+        <label class="field-lbl">Mật khẩu (Tự động ghi nhớ trên máy)
+          <input type="password" id="loginPass" class="dark-input full-w" placeholder="Nhập mật khẩu..." required />
+        </label>
+        <div id="mobileLoginErr" class="red-text hidden"></div>
+        <button type="submit" class="solid-mint-btn full-w">Đăng Nhập & Đồng Bộ Vĩnh Viễn</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="mobileToast" class="mobile-toast hidden"></div>
+  <script src="/mobile/mobile.js"></script>
+</body>
+</html>

@@ -7,11 +7,10 @@ struct HealthyBarApp: App {
     @StateObject private var hubStore = PersonalHubStore()
     @StateObject private var notifScheduler = NotificationScheduler.shared
     @StateObject private var audioManager = AlarmAudioManager.shared
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            MainTabView()
+            OtaHybridShellView()
                 .environmentObject(bleManager)
                 .environmentObject(hubStore)
                 .environmentObject(notifScheduler)
@@ -20,12 +19,6 @@ struct HealthyBarApp: App {
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = true
                     notifScheduler.requestPermissionIfNeeded()
-                    hubStore.attachAndStartAutoSync(ble: bleManager)
-                }
-                .onChange(of: scenePhase) { newPhase in
-                    if newPhase == .active {
-                        hubStore.syncWithServer(silent: true)
-                    }
                 }
         }
     }

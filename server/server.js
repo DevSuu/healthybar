@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { DatabaseSync } = require('node:sqlite');
 const { DEFAULT_SETTINGS, SEED_FOODS, createEmptyDayPlan } = require('./seedData');
 
@@ -358,15 +359,37 @@ function readBodyJson(req) {
   });
 }
 
+function computeMobileOtaVersion() {
+  const mobileDir = path.join(PUBLIC_DIR, 'mobile');
+  if (!fs.existsSync(mobileDir)) return '4.0.0-init';
+  const hash = crypto.createHash('sha256');
+  const files = fs.readdirSync(mobileDir).sort();
+  for (const f of files) {
+    const fp = path.join(mobileDir, f);
+    if (fs.statSync(fp).isFile()) {
+      hash.update(f);
+      hash.update(fs.readFileSync(fp));
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
 function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
+  const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-  });
-  res.end(body);
+  };
+  if (rawBuf.length > 1024 && res._acceptGzip) {
+    const gz = zlib.gzipSync(rawBuf);
+    headers['Content-Encoding'] = 'gzip';
+    res.writeHead(statusCode, headers);
+    return res.end(gz);
+  }
+  res.writeHead(statusCode, headers);
+  res.end(rawBuf);
 }
 
 const MIME_TYPES = {
@@ -379,6 +402,7 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer(async (req, res) => {
+  res._acceptGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -392,11 +416,12 @@ const server = http.createServer(async (req, res) => {
   const pathname = parsedUrl.pathname;
 
   try {
-    // Public Health Endpoint (for Docker healthcheck & Cloudflare ping)
-    if (req.method === 'GET' && pathname === '/api/health') {
+    // Public Health & OTA Version Endpoints
+    if (req.method === 'GET' && (pathname === '/api/health' || pathname === '/api/ota-version')) {
       return sendJson(res, 200, {
         ok: true,
-        version: '3.2.0',
+        version: '4.0.0',
+        otaBuild: computeMobileOtaVersion(),
         authRequired: true,
         serverTime: new Date().toISOString()
       });
@@ -585,8 +610,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { ok: false, error: 'API route not found' });
     }
 
-    // Static Web Admin & Simulator Files
-    let filePath = pathname === '/' ? path.join(PUBLIC_DIR, 'index.html') : path.join(PUBLIC_DIR, pathname);
+    // Static Web Admin, Mobile OTA App & Simulator Files
+    let relPath = pathname;
+    if (relPath === '/') relPath = '/index.html';
+    if (relPath === '/mobile' || relPath === '/mobile/') relPath = '/mobile/index.html';
+    let filePath = path.join(PUBLIC_DIR, relPath);
     if (!filePath.startsWith(PUBLIC_DIR)) {
       res.writeHead(403);
       return res.end('Forbidden');
@@ -609,5 +637,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[HealthyBar Server v3.2] Listening on 0.0.0.0:${PORT} | DB: ${dbPath}`);
+  console.log(`[HealthyBar Server v4.0 OTA] Listening on 0.0.0.0:${PORT} | OTA Build: ${computeMobileOtaVersion()} | DB: ${dbPath}`);
 });

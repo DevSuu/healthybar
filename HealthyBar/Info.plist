@@ -35,6 +35,12 @@
 	<string>HealthyBar sử dụng Bluetooth năng lượng thấp (BLE) để đọc chỉ số từ cân sức khỏe.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>HealthyBar cần quyền Micro để bạn có thể tự ghi âm giọng nói làm nhạc chuông báo thức.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>HealthyBar cần quyền Camera để chụp ảnh bữa ăn phân tích Calo bằng AI và ghi nhật ký hình thể.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>HealthyBar cần quyền Thư viện ảnh để chọn ảnh món ăn tính Calo hoặc theo dõi tiến độ giảm cân.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>HealthyBar lưu ảnh bữa ăn hoặc biểu đồ tiến độ sức khỏe vào Thư viện ảnh của bạn.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

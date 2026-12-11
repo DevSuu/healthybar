@@ -16,6 +16,7 @@ services:
       - DATA_DIR=/app/data
     volumes:
       - ./server/data:/app/data
+      - ./server/public:/app/public
 
   # Tùy chọn: Nếu tạo Tunnel riêng mới cho HealthyBar bằng Token, chạy:
   # docker compose --profile tunnel up -d
